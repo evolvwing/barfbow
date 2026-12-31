@@ -1,4 +1,3 @@
-import inspect
 import re
 import unittest
 
@@ -9,28 +8,15 @@ from app import (
     PALETTE_COMPANION_GROUPS,
     PALETTE_COMPANIONS,
     PALETTE_NAME_GENDERS,
-    APP_CSS,
-    DEPENDENT_CONTROL_JS,
     README_PRESETS,
-    SHARE_LINK_JS,
-    app_ui,
-    delta_c_bounds,
+    build, resolve, _wheel_surface_html,
     generate_palette_name,
-    h_orbits_to_slider_position,
-    hue_slider_css,
     luminance_cycle_max,
     make_palette_state,
-    n_to_slider_position,
     palette_adjective,
     order_palette_name,
     parse_shared_parameters,
-    preview_number_labels,
-    preview_html,
     r_palette_script,
-    server,
-    slider_position_to_h_orbits,
-    slider_position_to_n,
-    _wheel_html,
 )
 
 
@@ -95,35 +81,6 @@ class ShinyPaletteStateTests(unittest.TestCase):
         )
         self.assertEqual(halved.chroma_ranges[1][1], 40.0)
 
-        markup = preview_html(additive, {})
-        self.assertIn("Chroma : c1 = 80%", markup)
-        self.assertIn("c2 = 60%", markup)
-        self.assertEqual(markup.count('class="wheel-card"'), 3)
-
-    def test_live_preview_contains_png_equivalent_sections(self):
-        state = make_palette_state(
-            n=9,
-            h_orbits=1,
-            h1=90,
-            h2=270,
-            l1=30,
-            l2=85,
-            l_cycles=1,
-            c1=85,
-            delta_c=-30,
-            c_mode="L",
-            divergent=False,
-        )
-        markup = preview_html(state, {0: "Example color"})
-        for label in ("Original", "Protanopia", "Deuteranopia", "Tritanopia", "Monochrome"):
-            self.assertIn(label, markup)
-        self.assertIn("Example color", markup)
-        self.assertIn("Palette data · 9 rows", markup)
-        self.assertIn('src="barfbow_logo2.png"', markup)
-        self.assertIn('alt="Barfbow frog wizard logo"', markup)
-        self.assertIn(f'data-palette-name="{state.palette_name}"', markup)
-        self.assertIn(f"<strong>{state.palette_name}</strong>", markup)
-
     def test_palette_names_are_deterministic_and_palette_specific(self):
         rows = [("#112233", 20.0, 30.0, 40.0), ("#AABBCC", 50.0, 60.0, 70.0)]
         self.assertEqual(generate_palette_name(rows), generate_palette_name(list(rows)))
@@ -178,147 +135,7 @@ class ShinyPaletteStateTests(unittest.TestCase):
         self.assertGreaterEqual(sum(len(form) <= 7 for form in forms) / len(forms), 0.9)
         self.assertTrue(all(re.fullmatch(r"[a-z]+", form) for form in forms))
 
-    def test_low_cycle_preview_hides_chroma_details(self):
-        state = make_palette_state(
-            n=100,
-            h_orbits=2.5,
-            h1=90,
-            h2=270,
-            l1=30,
-            l2=85,
-            l_cycles=0.5,
-            c1=85,
-            delta_c=-28,
-            c_mode="L",
-            divergent=False,
-        )
-        markup = preview_html(state, {})
-        self.assertIn('class="wheels single-wheel"', markup)
-        self.assertEqual(markup.count('class="wheel-card"'), 1)
-        self.assertNotIn("Initial Chroma :", markup)
-        self.assertNotIn("c1 =", markup)
-
-    def test_dense_number_labels_are_thinned_and_rotated(self):
-        self.assertEqual(preview_number_labels(37), [4, 9, 14, 19, 24, 29, 34])
-        labels = preview_number_labels(1000)
-        self.assertEqual(labels[:3], [49, 99, 149])
-        self.assertEqual(labels[-1], 999)
-        self.assertEqual(len(labels), 20)
-
-        state = make_palette_state(
-            n=1000, h_orbits=0.5, h1=280, h2=100, l1=30, l2=85,
-            l_cycles=0.5, c1=55, delta_c=-30, c_mode="L", divergent=False,
-        )
-        markup = preview_html(state, {})
-        self.assertIn('class="number-grid number-grid-rotated"', markup)
-        self.assertIn('grid-column:1000">1000</span>', markup)
-        self.assertNotIn('grid-column:10">10</span>', markup)
-        self.assertIn('.number-grid.number-grid-rotated { height:43px; padding-top:4px; }', str(app_ui))
-        self.assertIn('transform-origin:left top', str(app_ui))
-
-    def test_divergent_switch_disables_irrelevant_controls(self):
-        markup = str(app_ui)
-        self.assertIn('id="h-orbits-control"', markup)
-        self.assertIn('id="h1-control"', markup)
-        self.assertIn('id="h2-control"', markup)
-        self.assertIn('id="l-cycles-control"', markup)
-        self.assertIn('id="delta-c-control"', markup)
-        self.assertIn('id="c-mode-control"', markup)
-        self.assertIn('.controls:not(:has(#divergent:checked)) #h2-control', APP_CSS)
-        self.assertIn('.controls:has(#divergent:checked) #h2-control', APP_CSS)
-        self.assertIn('.controls:has(#divergent:checked) #c-mode-control', APP_CSS)
-        self.assertIn('.controls:has(#divergent:checked) #c-interval-control', APP_CSS)
-        self.assertIn('#c-interval-control {\n  display:none;', APP_CSS)
-        self.assertIn('id="c-interval-control"', markup)
-        self.assertIn('id="chroma-controls"', markup)
-        self.assertIn('id="chroma-progression-controls"', markup)
-        self.assertIn("syncDependentControls", DEPENDENT_CONTROL_JS)
-        self.assertIn("syncChromaInterval", DEPENDENT_CONTROL_JS)
-        self.assertIn("syncChromaIntervalLimit", DEPENDENT_CONTROL_JS)
-        self.assertIn("max: maximum, from: nextValue", DEPENDENT_CONTROL_JS)
-        self.assertIn('divergent.addEventListener("change", sync)', DEPENDENT_CONTROL_JS)
-        self.assertIn('cMode.addEventListener("change", syncCMode)', DEPENDENT_CONTROL_JS)
-        self.assertIn("slider.update({ disable: disabled })", DEPENDENT_CONTROL_JS)
-        self.assertIn("if (disabled !== wasDisabled) slider.update", DEPENDENT_CONTROL_JS)
-        self.assertIn('setSliderDisabled("l-cycles-control", "l_cycles", divergent, 1)', DEPENDENT_CONTROL_JS)
-        self.assertIn('setSliderDisabled("h2-control", "h2", !divergent)', DEPENDENT_CONTROL_JS)
-        self.assertIn('divergent || chromaProgressionIsDisabled()', DEPENDENT_CONTROL_JS)
-        self.assertIn('setSelectDisabled("c-mode-control", "c_mode", disabled || divergent)', DEPENDENT_CONTROL_JS)
-        self.assertIn('chromaProgressionIsDisabled() || divergent || cMode !== "k"', DEPENDENT_CONTROL_JS)
-        self.assertIn('slider.update({ min: -100, max: 100, from: -50, disable: true })', DEPENDENT_CONTROL_JS)
-        self.assertIn("syncChromaProgressionSection", DEPENDENT_CONTROL_JS)
-        self.assertIn("const disabled = luminanceCycles <= 1 && !divergent", DEPENDENT_CONTROL_JS)
-        self.assertIn("chromaProgressionBound", DEPENDENT_CONTROL_JS)
-        self.assertIn("change.chromaProgression", DEPENDENT_CONTROL_JS)
-        self.assertIn('syncDependentControls(Boolean(document.getElementById("divergent")?.checked))', DEPENDENT_CONTROL_JS)
-        self.assertIn('addCustomMessageHandler("barfbow-dependent-controls"', DEPENDENT_CONTROL_JS)
-        self.assertIn("registerDependentControlHandler();", DEPENDENT_CONTROL_JS)
-        self.assertIn('setInputValue("dependent_controls_ready"', DEPENDENT_CONTROL_JS)
-        self.assertIn("window.setInterval(enforceCModeAvailability, 200)", DEPENDENT_CONTROL_JS)
-        self.assertNotIn('for (const id of ["c1", "delta_c", "c_interval"])', DEPENDENT_CONTROL_JS)
-        self.assertLess(markup.index('id="c1"'), markup.index('id="chroma-progression-controls"'))
-
-        server_source = inspect.getsource(server)
-        self.assertIn("def default_divergent_delta_c", server_source)
-        self.assertIn('ui.update_slider("delta_c", value=0.0', server_source)
-        self.assertIn('if "delta_c" in shared_values', server_source)
-
-    def test_hue_sliders_use_their_selected_display_colors(self):
-        css = hue_slider_css(42, 220)
-        h1_color = barfbow.oklch_to_srgb_hex(62, 85, 42)
-        h2_color = barfbow.oklch_to_srgb_hex(62, 85, 220)
-        self.assertIn(f"#h1-control .irs--shiny .irs-bar", css)
-        self.assertIn(f"background:{h1_color}!important", css)
-        self.assertIn(f"#h2-control .irs--shiny .irs-bar", css)
-        self.assertIn(f"background:{h2_color}!important", css)
-        self.assertIn(".irs--shiny .irs-handle", css)
-        self.assertIn(".irs--shiny .irs-single", css)
-        self.assertIn('id="hue_slider_styles" style="display:contents"', str(app_ui))
-
-    def test_controls_include_plain_language_help_and_bounded_luminance(self):
-        markup = str(app_ui)
-        for explanation in (
-            "How many full turns the palette makes around the color wheel.",
-            "Where the palette starts on the color wheel.",
-            "Brightness at the starting and ending edges of each luminance cycle.",
-            "Center brightness of each luminance cycle (or of the palette when divergent mode is on).",
-            "Use 0.5 for a sequential palette or 1 for a divergent palette.",
-            "How vivid the first chroma block is.",
-            "Choose how chroma changes at each new block defined by C-mode:",
-            "In divergent mode, the second half of the palette is the next chroma block.",
-            "L at each luminance cycle, H at each hue orbit, or k after a fixed number of colors.",
-        ):
-            self.assertIn(explanation, markup)
-        self.assertIn('id="l1" data-skin="shiny" data-min="0" data-max="100"', markup)
-        self.assertIn('id="l2" data-skin="shiny" data-min="0" data-max="100"', markup)
-        self.assertLess(markup.index('id="l-cycles-control"'), markup.index('id="l1"'))
-
     def test_readme_presets_match_documented_examples(self):
-        markup = str(app_ui)
-        self.assertIn(
-            "Hike up and down the color domes to generate color palettes. "
-            "Check colorblind simulations to improve accessibility.",
-            markup,
-        )
-        self.assertIn('class="intro-copy"', markup)
-        self.assertNotIn('alt="Evolvwing unicorn logo"', markup)
-        self.assertNotIn("avatars.githubusercontent.com", markup)
-        self.assertIn('src="barfbow_logo1.png"', markup)
-        self.assertIn('alt="Barfbow unicorn logo"', markup)
-        self.assertIn('class="sidebar-logo"', markup)
-        self.assertIn('href="https://www.dnacrobatics.com"', markup)
-        self.assertIn('href="https://github.com/evolvwing"', markup)
-        self.assertIn("Designed by ", markup)
-        self.assertIn("Latest app version: September 20, 2026", markup)
-        self.assertIn('class="app-footer"', markup)
-        self.assertLess(markup.index('class="sidebar-logo"'), markup.index('class="app-footer"'))
-        self.assertIn('id="preset"', markup)
-        self.assertNotIn("README presets", markup)
-        self.assertIn('<span class="visually-hidden">Palette preset</span>', markup)
-        self.assertNotIn("Load a documented example", markup)
-        self.assertIn('id="n" data-skin="shiny" data-min="2" data-max="190"', markup)
-        self.assertIn('#preset-label { position:absolute!important;', markup)
-
         self.assertEqual(README_PRESETS["default"]["label"], "Chroma Rainbows · 100 colors")
 
         categorical = README_PRESETS["categorical"]
@@ -349,53 +166,7 @@ class ShinyPaletteStateTests(unittest.TestCase):
             (True, 260, 30, 90, 10),
         )
 
-    def test_number_of_colors_slider_uses_two_speed_scale(self):
-        self.assertEqual(slider_position_to_n(2), 2)
-        self.assertEqual(slider_position_to_n(100), 100)
-        self.assertEqual(slider_position_to_n(101), 110)
-        self.assertEqual(slider_position_to_n(190), 1000)
-        self.assertEqual(n_to_slider_position(37), 37)
-        self.assertEqual(n_to_slider_position(100), 100)
-        self.assertEqual(n_to_slider_position(110), 101)
-        self.assertEqual(n_to_slider_position(1000), 190)
-        self.assertIn('numberOfColors.dataset.twoSpeedBound', DEPENDENT_CONTROL_JS)
-        self.assertIn('maximum.textContent !== "1,000"', DEPENDENT_CONTROL_JS)
-        self.assertIn("new MutationObserver(syncNumberLabels)", DEPENDENT_CONTROL_JS)
-        self.assertIn('if (id === "n")', SHARE_LINK_JS)
-
-    def test_hue_orbit_slider_uses_two_speed_signed_scale(self):
-        for value, position in ((-8, -40), (-3, -30), (-1.5, -15), (0, 0), (2.5, 25), (3, 30), (8, 40)):
-            self.assertEqual(h_orbits_to_slider_position(value), position)
-            self.assertEqual(slider_position_to_h_orbits(position), value)
-        self.assertIn("hueOrbits.dataset.twoSpeedBound", DEPENDENT_CONTROL_JS)
-        self.assertIn('maximum.textContent !== "+8"', DEPENDENT_CONTROL_JS)
-        self.assertIn('value > 0 ? `+${value}`', DEPENDENT_CONTROL_JS)
-        self.assertIn('if (id === "h_orbits")', SHARE_LINK_JS)
-
-    def test_r_download_and_share_link_controls(self):
-        markup = str(app_ui)
-        self.assertIn('id="download_r"', markup)
-        self.assertIn("Download R object", markup)
-        self.assertIn('id="generate_link"', markup)
-        self.assertIn("Generate link", markup)
-        self.assertIn('id="copy-note"', markup)
-        self.assertIn("navigator.clipboard.writeText", SHARE_LINK_JS)
-        self.assertIn("Copied to clipboard", SHARE_LINK_JS)
-        self.assertIn('query.set("palette_name", paletteName)', SHARE_LINK_JS)
-        self.assertIn("function stableAppLocation()", SHARE_LINK_JS)
-        self.assertIn("window.top.location", SHARE_LINK_JS)
-        self.assertIn("new URL(document.referrer)", SHARE_LINK_JS)
-        self.assertIn("referrer.origin === window.location.origin", SHARE_LINK_JS)
-        self.assertIn("function stableAppPath(pathname)", SHARE_LINK_JS)
-        self.assertIn('/\\/app_[a-z0-9]+\\/?$/i', SHARE_LINK_JS)
-        self.assertIn('/\\/edit\\/?$/i', SHARE_LINK_JS)
-        self.assertIn("new URL(stableAppPath(appLocation.pathname), appLocation.origin)", SHARE_LINK_JS)
-        self.assertIn("await copyText(url.toString())", SHARE_LINK_JS)
-        self.assertIn("function syncShareLocation()", SHARE_LINK_JS)
-        self.assertIn('"share_url_search"', SHARE_LINK_JS)
-        self.assertIn("appLocation.search || window.location.search", SHARE_LINK_JS)
-        self.assertIn("syncShareLocation();", SHARE_LINK_JS)
-
+    def test_r_download(self):
         script = r_palette_script(
             [("#112233", 20.0, 30.0, 40.0), ("#AABBCC", 50.0, 60.0, 70.0)],
             "radiante_lisboa",
@@ -443,50 +214,26 @@ class ShinyPaletteStateTests(unittest.TestCase):
         self.assertEqual(luminance_cycle_max(24), 12)
         self.assertEqual(luminance_cycle_max(25), 12)
 
-        server_source = inspect.getsource(server)
-        self.assertIn("search = input.share_url_search()", server_source)
-        self.assertIn("parse_shared_parameters(str(search))", server_source)
-        self.assertIn("def update_count_dependent_limits", server_source)
-        self.assertIn("max=color_count", server_source)
-        self.assertIn("value=min(current_interval, color_count)", server_source)
-        self.assertIn("max=cycle_maximum", server_source)
-        self.assertIn("value=min(current_cycles, cycle_maximum)", server_source)
-        self.assertIn('"color_count": color_count', server_source)
-        self.assertIn('"c_interval": int(input.c_interval())', server_source)
+    def test_transaction_matches_cli_clamping(self):
+        state = build(resolve(""))
+        self.assertEqual([c for _, c, *_ in state.chroma_ranges], [85, 55, 25, 0])
+        restored = build(resolve("?divergent=true&delta_c=-60&palette_name=wrong_name"))
+        self.assertEqual(restored.palette_name, "sana_calda")
+        self.assertEqual(restored.rows[-1], ("#1F2A56", 30, 25, 270))
+        self.assertEqual(resolve("?n=nan&h1=inf"), resolve(""))
 
-    def test_delta_bounds_keep_generated_blocks_inside_chroma_range(self):
-        self.assertEqual(
-            delta_c_bounds(n=100, h_orbits=2.5, l_cycles=3.5, c1=85, c_mode="L", divergent=False),
-            (-28, 4),
-        )
-        self.assertEqual(
-            delta_c_bounds(n=100, h_orbits=2.5, l_cycles=3.5, c1=85, c_mode="L", divergent=True),
-            (-84, 14),
-        )
-        self.assertEqual(
-            delta_c_bounds(n=100, h_orbits=0, l_cycles=3.5, c1=85, c_mode="H", divergent=False),
-            (-100, 100),
-        )
+    def test_blocks_independent_of_lightness(self):
+        for mode, count in [("L", 1), ("H", 3), ("k", 9)]:
+            state = build(resolve(f"?l_cycles=0.5&c_mode={mode}"))
+            self.assertEqual(len(state.chroma_ranges), count)
+            for _, c, a, b in state.chroma_ranges:
+                self.assertTrue(all(row[2] == c for row in state.rows[a:b + 1]))
 
-    def test_overview_separator_does_not_reduce_wheel_width(self):
-        markup = str(app_ui)
-        self.assertIn('.wheel-card:first-child { position:relative; }', markup)
-        self.assertIn('.wheel-card:first-child::after', markup)
-        self.assertNotIn('border-right:1px solid #d2ccc1; padding-right', markup)
-
-    def test_wheel_surface_uses_true_oklch_luminance_layers(self):
-        rows = [("#000000", 25.0, 80.0, 0.0)]
-        markup = _wheel_html(rows, "c1", 80.0, 0, 0)
-        edge_red = barfbow.oklch_to_srgb_hex(25.0, 80.0, 0)
-        center_red = barfbow.oklch_to_srgb_hex(100.0, 80.0, 0)
-        fixed_mid_red = barfbow.oklch_to_srgb_hex(62.5, 80.0, 0)
-
-        self.assertEqual(markup.count('class="wheel-ring"'), 36)
-        self.assertIn(f"{edge_red} 0deg", markup)
-        self.assertIn(f"{center_red} 0deg", markup)
-        self.assertNotIn(f"{fixed_mid_red} 0deg</", markup)
-        self.assertIn('class="wheel-surface"', markup)
-        self.assertNotIn("radial-gradient(circle,rgba", str(app_ui))
+    def test_wheel_surface_includes_dark_rim(self):
+        surface = _wheel_surface_html(85)
+        self.assertIn("#000000 0deg", surface)
+        self.assertIn("#FFFFFF 0deg", surface)
+        self.assertAlmostEqual(barfbow.oklch_wheel_xy(10, 90, 110)[0], 99)
 
 
 if __name__ == "__main__":

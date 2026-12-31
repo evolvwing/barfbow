@@ -2,7 +2,9 @@
 # -*- coding: utf-8 -*-
 
 """
-barfbow — OKLCh palette generator with BVM simulations.
+barfbow — OKLCh palette generator with color vision simulations.
+
+Simulations use the linear RGB matrices of Machado et al. (2009) at severity 1.0.
 
 Update vs v2-7
 --------------
@@ -11,11 +13,13 @@ Update vs v2-7
   next block after each full lightness cycle.
 """
 
-from typing import List, Optional, Tuple
+from functools import lru_cache
+from typing import List, NamedTuple, Optional, Tuple
 import argparse
+from importlib import import_module
 import csv
 import sys
-from math import ceil, cos, radians, sin
+from math import ceil, cos, radians, sin, ulp
 from pathlib import Path
 
 
@@ -54,6 +58,7 @@ def oklch_to_linear_srgb(L: float, chroma: float, hue_degrees: float) -> Tuple[f
     b_linear = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
     return r_linear, g_linear, b_linear
 
+@lru_cache(maxsize=8192)
 def fit_oklch_chroma_to_srgb(L: float, chroma: float, hue_degrees: float) -> float:
     if is_linear_srgb_in_gamut(oklch_to_linear_srgb(L, chroma, hue_degrees)):
         return chroma
@@ -73,6 +78,15 @@ def is_linear_srgb_in_gamut(rgb: Tuple[float, float, float]) -> bool:
 
 def chroma_to_oklch_chroma(chroma: float) -> float:
     return max(0.0, min(100.0, chroma)) * 0.0032
+
+# -----------------------------
+# Gamut diagnostics
+# -----------------------------
+def fitted_chroma(row: Tuple[str, float, float, float]) -> float:
+    """Return the render-time chroma in Barfbow C%, before byte rounding."""
+    _, lightness, requested, hue = row
+    chroma = chroma_to_oklch_chroma(requested)
+    return fit_oklch_chroma_to_srgb(lightness / 100.0, chroma, hue) / 0.0032
 
 # -----------------------------
 # CVD simulation matrices
@@ -136,10 +150,12 @@ def hex_to_oklab(hx: str) -> Tuple[float, float, float]:
     return linear_srgb_to_oklab(tuple(srgb_to_linear_channel(channel) for channel in hex_to_srgb01(hx)))
 
 def named_color_palette(color_names_path: Path = COLOR_NAMES_PATH) -> List[Tuple[str, Tuple[float, float, float]]]:
-    if not color_names_path.exists():
-        return []
+    return list(_iter_named_colors(color_names_path))
 
-    palette = []
+
+def _iter_named_colors(color_names_path):
+    if not color_names_path.exists():
+        return
     with color_names_path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
         for row in reader:
@@ -148,14 +164,105 @@ def named_color_palette(color_names_path: Path = COLOR_NAMES_PATH) -> List[Tuple
             if not name or len(hx) != 7 or not hx.startswith("#"):
                 continue
             try:
-                palette.append((name, hex_to_oklab(hx)))
+                yield name, hex_to_oklab(hx)
             except ValueError:
                 continue
-    return palette
 
-def closest_color_name(hex_color: str, palette: List[Tuple[str, Tuple[float, float, float]]] | None = None) -> str | None:
+_Lab = Tuple[float, float, float]
+_NamedColor = Tuple[str, _Lab]
+
+
+class _ColorNode(NamedTuple):
+    index: int
+    left: Optional["_ColorNode"]
+    right: Optional["_ColorNode"]
+
+
+def _squared_distance(target: _Lab, candidate: _Lab) -> float:
+    return sum((target[index] - candidate[index]) ** 2 for index in range(3))
+
+
+class NamedColorIndex:
+    """Balanced k-d tree for exact nearest-name lookup in a fixed OKLab palette."""
+
+    def __init__(self, palette: List[_NamedColor]):
+        for _ in self._populate(palette):
+            pass
+
+    def _populate(self, palette):
+        """The browser can yield between batches on a single Pyodide thread."""
+        colors = []
+        for entry in palette:
+            colors.append(entry)
+            if len(colors) % 512 == 0:
+                yield
+        self._colors = tuple(colors)
+        self._root = yield from self._build(list(range(len(colors))), 0)
+
+    def _build(self, indices: List[int], axis: int):
+        if not indices:
+            return None
+        indices.sort(key=lambda index: self._colors[index][1][axis])
+        if len(indices) >= 512:
+            yield
+        middle = len(indices) // 2
+        next_axis = (axis + 1) % 3
+        return _ColorNode(
+            indices[middle],
+            (yield from self._build(indices[:middle], next_axis)),
+            (yield from self._build(indices[middle + 1:], next_axis)),
+        )
+
+    def closest_name(self, hex_color: str) -> str | None:
+        if self._root is None:
+            return None
+        target = hex_to_oklab(hex_color)
+        best = (float("inf"), len(self._colors))
+
+        def visit(node: _ColorNode, axis: int) -> None:
+            nonlocal best
+            index, left, right = node
+            candidate = self._colors[index][1]
+            # Break ties by original CSV order, independent of tree traversal.
+            best = min(best, (_squared_distance(target, candidate), index))
+            gap = target[axis] - candidate[axis]
+            near, far = (left, right) if gap < 0 else (right, left)
+            next_axis = (axis + 1) % 3
+            if near is not None:
+                visit(near, next_axis)
+            # At equality the other side may contain an earlier tied name.
+            if far is not None and gap ** 2 <= best[0]:
+                visit(far, next_axis)
+
+        visit(self._root, 0)
+        return self._colors[best[1]][0]
+
+
+_default_index: NamedColorIndex | None = None
+
+
+def warm_color_name_index():
+    """Publish only complete indexes, even if a preview task gets cancelled."""
+    global _default_index
+    if _default_index is None:
+        index = NamedColorIndex([])
+        yield from index._populate(_iter_named_colors(COLOR_NAMES_PATH))
+        _default_index = index
+
+
+def default_color_name_index() -> NamedColorIndex:
+    """Share the bundled name index across live previews and PNG exports."""
+    for _ in warm_color_name_index():
+        pass
+    assert _default_index is not None
+    return _default_index
+
+
+def closest_color_name(hex_color: str, palette: List[_NamedColor] | NamedColorIndex | None = None) -> str | None:
     if palette is None:
-        palette = named_color_palette()
+        palette = default_color_name_index()
+    if isinstance(palette, NamedColorIndex):
+        return palette.closest_name(hex_color)
     if not palette:
         return None
 
@@ -163,10 +270,10 @@ def closest_color_name(hex_color: str, palette: List[Tuple[str, Tuple[float, flo
     best_name = None
     best_distance = float("inf")
     for name, candidate in palette:
-            distance = sum((target[index] - candidate[index]) ** 2 for index in range(3))
-            if distance < best_distance:
-                best_distance = distance
-                best_name = name
+        distance = _squared_distance(target, candidate)
+        if distance < best_distance:
+            best_distance = distance
+            best_name = name
     return best_name
 
 def swatch_label_stride(color_count: int) -> int:
@@ -179,18 +286,21 @@ def swatch_number_step(color_count: int) -> int:
         return 1
     if color_count <= 120:
         return 5
-    if color_count <= 1000:
+    if color_count <= 400:
         return 10
-    return 100
+    return 25 * ceil(color_count / 1000)
 
 def swatch_number_labels(color_count: int) -> List[int]:
     step = swatch_number_step(color_count)
-    return [index for index in range(color_count) if (index + 1) % step == 0]
+    if color_count <= 30:
+        return list(range(color_count))
+    middle = range(step - 1, color_count - step // 2 - 1, step)
+    return [0, *middle, color_count - 1]
 
 def swatch_color_names(hex_list: List[str]) -> dict[int, str]:
     stride = swatch_label_stride(len(hex_list))
     label_indices = range(0, len(hex_list), stride)
-    palette = named_color_palette()
+    palette = default_color_name_index()
     return {
         index: name
         for index in label_indices
@@ -225,7 +335,7 @@ def build_palette(N: int, H_orbits: float, h1: float, L1: float, L2: float, L_cy
     return H, half_period, chroma_ranges, rows
 
 def build_divergent_palette(N: int, h1: float, h2: float, L1: float, L2: float,
-                            c1: float, c2: float):
+                            c1: float, c2: float, *, neutral: bool = False):
     L_cycles = 1.0
     H = max(1, int(round((N - 1) / (2.0 * L_cycles))))
     half_period = H
@@ -233,13 +343,11 @@ def build_divergent_palette(N: int, h1: float, h2: float, L1: float, L2: float,
     second_block_count = N - split_index
 
     def L_i(i: int) -> float:
+        if N <= 2:
+            return L2
         if i < split_index:
-            if split_index == 1:
-                return L2
             progress = i / float(split_index - 1)
             return L1 + progress * (L2 - L1)
-        if second_block_count <= 1:
-            return L2
         if N % 2 == 1:
             progress = (i - split_index + 1) / float(second_block_count)
         else:
@@ -255,6 +363,12 @@ def build_divergent_palette(N: int, h1: float, h2: float, L1: float, L2: float,
         else:
             C = round(c2, 2)
             h = round(h2, 2)
+        if neutral and N > 2:
+            # Sample one continuous ramp. Even counts straddle the midpoint
+            # instead of repeating a gray sample at both inner endpoints.
+            weight = abs(2 * i - (N - 1)) / (N - 1)
+            L = round(L2 + weight * (L1 - L2), 2)
+            C = round(weight * (c1 if i < split_index else c2), 2)
         hex_code = oklch_to_srgb_hex(L, C, h)
         rows.append((hex_code, L, C, h))
 
@@ -263,14 +377,35 @@ def build_divergent_palette(N: int, h1: float, h2: float, L1: float, L2: float,
         chroma_ranges.append(("c2", c2, split_index, N - 1))
     return H, half_period, chroma_ranges, rows
 
-def chroma_at_index(index: int, N: int, h_step: float, full_period: int, C_values: Tuple[float, ...], C_mode: str) -> float:
-    if C_mode == "H":
-        block_index = min(int(abs(h_step * index) // 360.0), len(C_values) - 1)
-    elif C_mode == "L":
-        block_index = min(index // full_period, len(C_values) - 1)
+def chroma_block(index: int, h_step: float, full_period: int, mode: str) -> int:
+    """Zero-based block shared by generation, layer ranges and both front ends."""
+    if mode == "H":
+        turns = abs(h_step * index) / 360.0
+        # An integral turn can fall a few ulps short after division and
+        # multiplication, e.g. 2.5 turns across 125 samples at index 50.
+        nearest = round(turns)
+        return nearest if abs(turns - nearest) <= 4 * ulp(turns) else int(turns)
+    return index // (full_period if mode == "L" else int(mode))
+
+
+def chroma_values(n: int, h_orbits: float, l_cycles: float, mode: str,
+                  divergent: bool, c1: float, delta: float | None) -> Tuple[float, ...]:
+    """Resolve the requested progression, clamping each resulting block."""
+    if divergent:
+        count = 2
     else:
-        block_index = min(index // int(C_mode), len(C_values) - 1)
-    return C_values[block_index]
+        period = 2 * max(1, round((n - 1) / (2 * l_cycles)))
+        count = 1 + chroma_block(n - 1, h_orbits * (360.0 / n), period, mode)
+    if delta is None:
+        # Multiplication by a negative power also works past 1,024 blocks.
+        return tuple(c1 * 0.5**i for i in range(count))
+    return tuple(max(0.0, min(100.0, c1 + i * delta)) for i in range(count))
+
+
+def chroma_at_index(index: int, N: int, h_step: float, full_period: int, C_values: Tuple[float, ...], C_mode: str) -> float:
+    block = chroma_block(index, h_step, full_period, C_mode)
+    return C_values[min(block, len(C_values) - 1)]
+
 
 def chroma_plan(N: int, h_step: float, full_period: int, C_values: Tuple[float, ...], C_mode: str) -> List[Tuple[str, float, int, int]]:
     ranges = []
@@ -279,12 +414,7 @@ def chroma_plan(N: int, h_step: float, full_period: int, C_values: Tuple[float, 
     start = 0
     previous_block_index = -1
     for index in range(N):
-        if C_mode == "H":
-            block_index = min(int(abs(h_step * index) // 360.0), len(C_values) - 1)
-        elif C_mode == "L":
-            block_index = min(index // full_period, len(C_values) - 1)
-        else:
-            block_index = min(index // int(C_mode), len(C_values) - 1)
+        block_index = min(chroma_block(index, h_step, full_period, C_mode), len(C_values) - 1)
         if block_index != previous_block_index:
             if index > 0:
                 ranges.append((current_name, current_chroma, start, index - 1))
@@ -299,7 +429,7 @@ def chroma_plan(N: int, h_step: float, full_period: int, C_values: Tuple[float, 
 # -----------------------------
 # Visualization
 # -----------------------------
-WHEEL_MIN_LIGHTNESS = 25.0
+WHEEL_MIN_LIGHTNESS = 0.0
 
 def oklch_wheel_xy(lightness: float, hue: float, radius: float) -> Tuple[float, float]:
     clamped_lightness = max(WHEEL_MIN_LIGHTNESS, min(100.0, lightness))
@@ -332,11 +462,14 @@ def draw_oklch_wheel(ax, plt, rows: List[Tuple[str, float, float, float]], chrom
                      radius: float, label_line_1: str | None = None,
                      label_line_2: str | None = None,
                      reverse_dot_fade: bool = False) -> None:
-    from matplotlib.patches import Circle, Wedge
+    patches = import_module("matplotlib.patches")
+    Circle, Wedge = patches.Circle, patches.Wedge
+    PatchCollection = import_module("matplotlib.collections").PatchCollection
 
     radial_steps = 20
     hue_steps = 50
     cx, cy = center
+    wedges = []
     for radial_index in range(radial_steps):
         inner = radius * radial_index / radial_steps
         outer = radius * (radial_index + 1) / radial_steps
@@ -350,7 +483,8 @@ def draw_oklch_wheel(ax, plt, rows: List[Tuple[str, float, float, float]], chrom
                 (cx, cy), outer, 90.0 - h_end, 90.0 - h_start,
                 width=outer - inner, facecolor=color, edgecolor=color, linewidth=0
             )
-            ax.add_patch(wedge)
+            wedges.append(wedge)
+    ax.add_collection(PatchCollection(wedges, match_original=True))
 
     path_points = []
     for _, lightness, _, hue in rows[start:end + 1]:
@@ -384,14 +518,14 @@ def draw_oklch_walk_maps(ax, plt, rows: List[Tuple[str, float, float, float]],
     ax.set_xlim(0, WHEEL_X_MAX); ax.set_ylim(-0.04, 1.08); ax.set_aspect("equal"); ax.axis("off")
     visible_ranges = displayed_chroma_ranges(chroma_ranges)
     hidden_count = max(0, len(chroma_ranges) - 4)
-    positions = wheel_layout(5)
+    positions = wheel_layout(len(visible_ranges) + 1)
     radius = 0.34
     full_walk_chroma = chroma_ranges[0][1] if chroma_ranges else 0.0
     draw_oklch_wheel(
         ax, plt, rows, "full walk", full_walk_chroma, 0, len(rows) - 1,
         center=positions[0], radius=radius,
         label_line_1=f"overview at {format_number(full_walk_chroma)}% chroma",
-        label_line_2=f"{len(rows)} colors with {format_number(L_cycles)} luminance cycles",
+        label_line_2=f"{len(rows)} colors · {format_number(L_cycles)} lightness cycle{'s' if L_cycles != 1 else ''}",
         reverse_dot_fade=reverse_dot_fade,
     )
     for visible_range, center in zip(visible_ranges, positions[1:]):
@@ -407,11 +541,16 @@ def show_swatch_grid(rows: List[Tuple[str, float, float, float]], chroma_ranges:
                      png_path: str = "palette_grid.png", show: bool = True, block: bool = False,
                      palette_name: Optional[str] = None) -> None:
     try:
-        import matplotlib.pyplot as plt
+        # The static app loads the packaged plotting stack only for PNG.
+        plt = import_module("matplotlib.pyplot")
     except ModuleNotFoundError as error:
         raise SystemExit("Matplotlib is required for previews and PNG export. Install it with: pip install -r requirements.txt") from error
 
-    plt.rcParams["font.family"] = "Microsoft Sans Serif"
+    fontManager = import_module("matplotlib.font_manager").fontManager
+
+    fonts = {font.name for font in fontManager.ttflist}
+    title_font = "Oswald" if "Oswald" in fonts else "DejaVu Sans"
+    plt.rcParams["font.family"] = "Microsoft Sans Serif" if "Microsoft Sans Serif" in fonts else "DejaVu Sans"
 
     hex_list = [hx for (hx, _, _, _) in rows]
     prot = [simulate_cvd_hex(hx, M_PROT) for hx in hex_list]
@@ -425,9 +564,11 @@ def show_swatch_grid(rows: List[Tuple[str, float, float, float]], chroma_ranges:
     ax.set_xlim(0, len(hex_list)); ax.set_ylim(-0.45, len(swatch_rows) + 1.25); ax.axis("off")
     for r, (label, colors_row) in enumerate(swatch_rows[::-1]):
         y = r
-        ax.text(-0.4, y + 0.5, label, ha="right", va="center", fontsize=10, weight="bold")
-        for i, hx in enumerate(colors_row):
-            ax.add_patch(plt.Rectangle((i, y), 1, 1, color=hx, linewidth=0))
+        ax.text(-0.005 * len(hex_list), y + 0.5, label, ha="right", va="center", fontsize=10, weight="bold")
+        # A single nearest-neighbor image per strip also avoids antialiasing
+        # seams between narrow rectangles on dense ramps.
+        ax.imshow([[hex_to_srgb01(hx) for hx in colors_row]],
+                  extent=(0, len(hex_list), y, y + 1), aspect="auto", interpolation="nearest")
     for index, color_name in swatch_color_names(hex_list).items():
         ax.text(index + 0.5, len(swatch_rows) + 0.08, color_name, ha="left", va="bottom",
                 rotation=45, rotation_mode="anchor", fontsize=7, fontfamily="DejaVu Sans Mono")
@@ -442,13 +583,13 @@ def show_swatch_grid(rows: List[Tuple[str, float, float, float]], chroma_ranges:
     title_y = [0.975, 0.948, 0.921]
     if palette_name:
         fig.text(0.18, 0.985, "barfbow", ha="center", va="top", fontsize=28,
-                 weight="bold", fontfamily="Oswald")
+                 weight="bold", fontfamily=title_font)
         fig.text(0.18, 0.928, palette_name, ha="center", va="top", fontsize=11,
                  weight="bold", fontfamily="DejaVu Sans Mono")
         fig.text(0.18, 0.895, "evolvwing.github.io/barfbow/", ha="center", va="top", fontsize=10)
     else:
         fig.text(0.18, title_y[0], "barfbow", ha="center", va="top", fontsize=28,
-                 weight="bold", fontfamily="Oswald")
+                 weight="bold", fontfamily=title_font)
         fig.text(0.18, 0.895, "evolvwing.github.io/barfbow/", ha="center", va="top", fontsize=10)
     for line, y in zip(title_lines, title_y):
         fig.text(0.68, y, line, ha="center", va="top", fontsize=12)
@@ -472,11 +613,15 @@ def format_table(rows: List[Tuple[str, float, float, float]]) -> str:
         lines.append(" ".join(str(record[header]).rjust(widths[header]) for header in headers))
     return "\n".join(lines)
 
+def write_csv_rows(handle, rows: List[Tuple[str, float, float, float]]) -> None:
+    """Keep the original four columns in order; C% is requested chroma."""
+    writer = csv.writer(handle)
+    writer.writerow(("Hex", "L%", "C%", "h°", "Fitted C%"))
+    writer.writerows((*row, round(fitted_chroma(row), 6)) for row in rows)
+
 def write_csv(csv_path: str, rows: List[Tuple[str, float, float, float]]) -> None:
     with open(csv_path, "w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(("Hex", "L%", "C%", "h°"))
-        writer.writerows(rows)
+        write_csv_rows(handle, rows)
 
 def chroma_label(C_values: Tuple[float, ...]) -> str:
     return ", ".join(f"c{index}={value:g}" for index, value in enumerate(C_values, start=1))
@@ -495,7 +640,7 @@ def C_mode_interval_label(C_mode: str) -> str:
     if C_mode == "H":
         return "full hue orbit"
     if C_mode == "L":
-        return "full luminance cycle"
+        return "full lightness cycle"
     return f"{C_mode} colors"
 
 def C_mode_interval_size(N: int, H_orbits: float, L_cycles: float, C_mode: str) -> str:
@@ -524,16 +669,20 @@ def palette_title(N: int, H_orbits: float, h1: float, L1: float, L2: float, L_cy
     hue_step = H_orbits * 360.0 / N
     return "\n".join((
         f"N = {N} colors with initial Hue (h1) = {format_number(h1)}° and {hue_orbit_phrase(H_orbits)} around the 360° Hue wheel ({hue_step:.1f}° steps)",
-        f"Luminance : {format_number(L1)}% to {format_number(L2)}% with {format_number(L_cycles)} cycles",
+        f"OKLCh lightness : {format_number(L1)}% to {format_number(L2)}% with {format_number(L_cycles)} cycles",
         chroma_title_phrase(N, H_orbits, L_cycles, c1, deltaC, C_mode),
     ))
 
 def divergent_palette_title(N: int, h1: float, h2: float, L1: float, L2: float,
-                            c1: float, c2: float, split_index: int) -> str:
+                            c1: float, c2: float, split_index: int, *, neutral: bool = False) -> str:
+    if neutral and N > 2:
+        chroma = f"Chroma from {format_number(c1)}% through a neutral midpoint to {format_number(c2)}%"
+    else:
+        chroma = f"Chroma : c1 = {format_number(c1)}% for colors 1–{split_index}; c2 = {format_number(c2)}% for colors {split_index + 1}–{N}"
     return "\n".join((
         f"N = {N} divergent colors with Hue 1 = {format_number(h1)}° and Hue 2 = {format_number(h2)}°",
-        f"Luminance : {format_number(L1)}% to {format_number(L2)}% with 1 cycle",
-        f"Chroma : c1 = {format_number(c1)}% for colors 1–{split_index}; c2 = {format_number(c2)}% for colors {split_index + 1}–{N}",
+        f"OKLCh lightness : {format_number(L1)}% to {format_number(L2)}% with 1 cycle",
+        chroma,
     ))
 
 def normalized_C_mode(value: str) -> str:
@@ -582,16 +731,17 @@ def build_parser() -> argparse.ArgumentParser:
             "  barfbow C% is a 0..100 design scale: OKLCh C = C% * 0.0032.\n"
             "  C% 100 requests OKLCh C 0.320, or 80% of an OKLCh C 0.4 reference.\n"
             "  Out-of-sRGB colors are rendered with the highest fitting chroma for their L/h.\n\n"
-            "Luminance:\n"
+            "OKLCh lightness:\n"
             "  In normal mode, L1 and L2 are clamped to 0..100.\n"
             "  In --divergent mode only, out-of-range L values are allowed to steepen\n"
             "  the rendered ramp. Final RGB still clips to displayable sRGB.\n\n"
             "C-mode:\n"
-            "  L  L-cycle  change chroma after each full luminance cycle (default)\n"
+            "  L  L-cycle  change chroma after each full lightness cycle (default)\n"
             "  H  H-orbit  change chroma after each full hue orbit\n"
             "  k           change chroma every k colors; k is floored and made positive\n\n"
             "Divergent mode:\n"
             "  --divergent uses two fixed hues instead of hue stepping.\n"
+            "  With N=2, both hues use L2. With N>=3, both outer colors use L1.\n"
             "  Colors 1..ceil(N/2) use h1/c1; the rest use h2/(c1 + deltaC).\n"
             "  In divergent mode, deltaC defaults to 0 unless explicitly provided.\n"
             "  L-cycles is forced to 1. If --h2 is omitted, h2 defaults to h1 + 180.\n\n"
@@ -611,11 +761,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--h2", type=float, default=None,
                         help="Second OKLCh hue angle for --divergent. Defaults to h1 + 180.")
     parser.add_argument("--L1", type=float, default=30.0,
-                        help="First OKLCh luminance endpoint, as a percentage.")
+                        help="First OKLCh lightness endpoint, as a percentage.")
     parser.add_argument("--L2", type=float, default=85.0,
-                        help="Second OKLCh luminance endpoint, as a percentage.")
+                        help="Second OKLCh lightness endpoint, as a percentage.")
     parser.add_argument("--L-cycles", dest="L_cycles", type=float, default=3.5,
-                        help="Number of luminance cycles from L1 to L2 and back across the palette.")
+                        help="Number of lightness cycles from L1 to L2 and back across the palette.")
     parser.add_argument("--c1", type=float, default=85.0,
                         help="Initial OKLCh chroma percentage. Clamped to 0..100.")
     parser.add_argument("--deltaC", type=deltaC_value, default=-30.0,
@@ -625,6 +775,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Chroma progression mode. Use L, H, or a positive integer k.")
     parser.add_argument("--divergent", action="store_true",
                         help="Use two fixed hue/chroma blocks: h1/c1 then h2/(c1 + deltaC), with L-cycles forced to 1.")
+    parser.add_argument("--neutral", action="store_true",
+                        help="With --divergent and N>=3, taper chroma to zero at the midpoint.")
     parser.add_argument("--save-csv", action="store_true",
                         help="Write the generated Hex/L/C/h table to CSV.")
     parser.add_argument("--csv-path", type=str, default="palette_OKLCh.csv",
@@ -645,6 +797,8 @@ def main():
         print(DEFAULT_COMMAND)
         print()
     args = parser.parse_args()
+    if args.neutral and not args.divergent:
+        parser.error("--neutral requires --divergent")
 
     N = max(2, int(args.N))
     H_orbits = float(args.H_orbits)
@@ -657,29 +811,14 @@ def main():
         L1 = max(0.0, min(100.0, float(args.L1)))
         L2 = max(0.0, min(100.0, float(args.L2)))
     L_cycles = 1.0 if args.divergent else max(0.0001, float(args.L_cycles))
-    H = max(1, int(round((N - 1) / (2.0 * L_cycles))))
-    full_period = 2 * H
-    if args.divergent:
-        chroma_blocks = 2
-    elif args.C_mode == "H":
-        h_step_for_blocks = H_orbits * (360.0 / N)
-        chroma_blocks = max(1, int(abs(h_step_for_blocks) * (N - 1) // 360.0) + 1)
-    elif args.C_mode == "L":
-        chroma_blocks = max(1, ((N - 1) // full_period) + 1)
-    else:
-        chroma_blocks = max(1, ((N - 1) // int(args.C_mode)) + 1)
     c1 = max(0.0, min(100.0, float(args.c1)))
     deltaC = 0.0 if args.divergent and not option_was_supplied("--deltaC") else args.deltaC
-    if deltaC is None:
-        C_values = tuple(max(0.0, min(100.0, c1 / (2 ** index))) for index in range(chroma_blocks))
-    else:
-        deltaC = float(deltaC)
-        C_values = tuple(max(0.0, min(100.0, c1 + index * deltaC)) for index in range(chroma_blocks))
+    C_values = chroma_values(N, H_orbits, L_cycles, args.C_mode, args.divergent, c1, deltaC)
 
     if args.divergent:
         split_index = int(ceil(N / 2.0))
         H, half_period, chroma_ranges, rows = build_divergent_palette(
-            N=N, h1=h1, h2=h2, L1=L1, L2=L2, c1=C_values[0], c2=C_values[1]
+            N=N, h1=h1, h2=h2, L1=L1, L2=L2, c1=C_values[0], c2=C_values[1], neutral=args.neutral
         )
     else:
         H, half_period, chroma_ranges, rows = build_palette(
@@ -705,7 +844,7 @@ def main():
         print(f"\nSaved CSV to: {args.csv_path}")
 
     if args.divergent:
-        title = divergent_palette_title(N, h1, h2, L1, L2, C_values[0], C_values[1], split_index)
+        title = divergent_palette_title(N, h1, h2, L1, L2, C_values[0], C_values[1], split_index, neutral=args.neutral)
     else:
         title = palette_title(N, H_orbits, h1, L1, L2, L_cycles, c1, deltaC, args.C_mode)
     show_swatch_grid(rows, chroma_ranges, title=title, L_cycles=L_cycles,
