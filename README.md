@@ -13,6 +13,10 @@ links, and palette exports.
 
 ## How to cite
 
+**Version 1.1.0**  
+Martin, A. (2026). *Barfbow, an interactive Shiny palette laboratory for designing OKLCh color palettes* (Version 1.1.0) [Computer software]. [GitHub](https://github.com/evolvwing/barfbow/releases/tag/v1.1.0).
+
+**Archived version 1.0.1**  
 Martin, A. (2026). Barfbow, an interactive Shiny laboratory for designing OKLCh color palettes (Version v1.0.1) [Computer software]. Zenodo. [https://doi.org/10.5281/zenodo.22853591](https://doi.org/10.5281/zenodo.22853591)
 
 ---
@@ -23,7 +27,7 @@ Choose the number of colors (`N`), then set how many times the palette should or
 
 ![barfbow palette preview](docs/barfbow_preview.png)
 
-## Interactive studio (development branch)
+## Interactive studio
 
 Choose **Categorical**, **Sequential**, or either diverging example from the
 preset menu. Set the sample count and open **Advanced controls** to change
