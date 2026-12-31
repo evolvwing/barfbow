@@ -18,7 +18,7 @@ main {grid-area:main} main>*+* {margin-top:14px}
 #original,.track {height:36px}
 .track {position:relative;cursor:crosshair;touch-action:pan-y}
 .track canvas {display:block;width:100%;height:100%;border-radius:4px}
-.marker {position:absolute;top:0;height:100%;border:2px solid white;box-shadow:0 0 0 1px #152224;pointer-events:none}
+.marker {position:absolute;top:0;height:100%;border:1px solid white;box-shadow:0 0 0 1px #152224;pointer-events:none}
 .marker.paired {border-style:dashed;border-color:#ffdf39}
 #ticks {display:flex;justify-content:space-between;font:12px monospace;margin:4px 0}
 button,select,input,#downloads a {border:1px solid #b5c7c3;border-radius:7px;background:white;color:inherit;padding:6px 9px;min-height:36px;font:inherit}
@@ -80,3 +80,9 @@ td i {display:inline-block;width:18px;height:18px;vertical-align:middle;margin-r
   #scroll {font-size:13px}
 }
 #scroll {position:relative}
+#studio :is(button,summary,select,input,.track) {scroll-margin-top:205px}
+#live :is(button,input,.track) {scroll-margin-top:8px}
+#studio :disabled {opacity:.55}
+#studio #index {font-variant-numeric:tabular-nums}
+#studio .line:has(#pairLabel) {margin:12px 0 0}
+#studio [hidden] {display:none!important}

@@ -6,9 +6,9 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import sys
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -44,6 +44,22 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def startup_requirements():
+    return "".join(
+        line for line in (ROOT / "requirements.txt").read_text().splitlines(True)
+        if not line.startswith("matplotlib")
+    )
+
+
+def defer_plotting(output: Path):
+    # Stage with full requirements so all wheels are available locally. Only
+    # change startup requirements after ShinyLive has resolved dependencies.
+    bundle = json.loads((output / "app.json").read_text(encoding="utf-8"))
+    requirements = next(f for f in bundle if f["name"] == "requirements.txt")
+    requirements["content"] = startup_requirements()
+    (output / "app.json").write_text(json.dumps(bundle, ensure_ascii=False), encoding="utf-8")
+
+
 def verify_bundle(output: Path) -> None:
     """Reject missing files and unintentional additions, including private inputs."""
     bundle = json.loads((output / "app.json").read_text(encoding="utf-8"))
@@ -53,8 +69,14 @@ def verify_bundle(output: Path) -> None:
     for item in bundle:
         raw = item["content"]
         payload = base64.b64decode(raw) if item["type"] == "binary" else raw.encode()
-        if payload != (ROOT / item["name"]).read_bytes():
+        path = ROOT / item["name"]
+        expected_bytes = (startup_requirements().encode() if path.name == "requirements.txt"
+                          else path.read_bytes())
+        if payload != expected_bytes:
             raise RuntimeError(f"Export changed {item['name']}")
+    packages = output / "shinylive" / "pyodide"
+    if not any(packages.glob("matplotlib-*.whl")):
+        raise RuntimeError("Missing offline Matplotlib wheel")
 
 
 def startup_preview(output: Path) -> None:
@@ -110,6 +132,7 @@ def main() -> None:
             check=True,
         )
 
+    defer_plotting(output)
     verify_bundle(output)
     startup_preview(output)
 

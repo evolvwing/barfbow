@@ -16,6 +16,7 @@ Update vs v2-7
 from functools import lru_cache
 from typing import List, NamedTuple, Optional, Tuple
 import argparse
+from importlib import import_module
 import csv
 import sys
 from math import ceil, cos, radians, sin
@@ -149,10 +150,12 @@ def hex_to_oklab(hx: str) -> Tuple[float, float, float]:
     return linear_srgb_to_oklab(tuple(srgb_to_linear_channel(channel) for channel in hex_to_srgb01(hx)))
 
 def named_color_palette(color_names_path: Path = COLOR_NAMES_PATH) -> List[Tuple[str, Tuple[float, float, float]]]:
-    if not color_names_path.exists():
-        return []
+    return list(_iter_named_colors(color_names_path))
 
-    palette = []
+
+def _iter_named_colors(color_names_path):
+    if not color_names_path.exists():
+        return
     with color_names_path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
         for row in reader:
@@ -161,10 +164,9 @@ def named_color_palette(color_names_path: Path = COLOR_NAMES_PATH) -> List[Tuple
             if not name or len(hx) != 7 or not hx.startswith("#"):
                 continue
             try:
-                palette.append((name, hex_to_oklab(hx)))
+                yield name, hex_to_oklab(hx)
             except ValueError:
                 continue
-    return palette
 
 _Lab = Tuple[float, float, float]
 _NamedColor = Tuple[str, _Lab]
@@ -184,19 +186,31 @@ class NamedColorIndex:
     """Balanced k-d tree for exact nearest-name lookup in a fixed OKLab palette."""
 
     def __init__(self, palette: List[_NamedColor]):
-        self._colors = tuple(palette)
-        self._root = self._build(list(range(len(self._colors))), 0)
+        for _ in self._populate(palette):
+            pass
 
-    def _build(self, indices: List[int], axis: int) -> _ColorNode | None:
+    def _populate(self, palette):
+        """The browser can yield between batches on a single Pyodide thread."""
+        colors = []
+        for entry in palette:
+            colors.append(entry)
+            if len(colors) % 512 == 0:
+                yield
+        self._colors = tuple(colors)
+        self._root = yield from self._build(list(range(len(colors))), 0)
+
+    def _build(self, indices: List[int], axis: int):
         if not indices:
             return None
         indices.sort(key=lambda index: self._colors[index][1][axis])
+        if len(indices) >= 512:
+            yield
         middle = len(indices) // 2
         next_axis = (axis + 1) % 3
         return _ColorNode(
             indices[middle],
-            self._build(indices[:middle], next_axis),
-            self._build(indices[middle + 1:], next_axis),
+            (yield from self._build(indices[:middle], next_axis)),
+            (yield from self._build(indices[middle + 1:], next_axis)),
         )
 
     def closest_name(self, hex_color: str) -> str | None:
@@ -224,10 +238,24 @@ class NamedColorIndex:
         return self._colors[best[1]][0]
 
 
-@lru_cache(maxsize=1)
+_default_index: NamedColorIndex | None = None
+
+
+def warm_color_name_index():
+    """Publish only complete indexes, even if a preview task gets cancelled."""
+    global _default_index
+    if _default_index is None:
+        index = NamedColorIndex([])
+        yield from index._populate(_iter_named_colors(COLOR_NAMES_PATH))
+        _default_index = index
+
+
 def default_color_name_index() -> NamedColorIndex:
     """Share the bundled name index across live previews and PNG exports."""
-    return NamedColorIndex(named_color_palette())
+    for _ in warm_color_name_index():
+        pass
+    assert _default_index is not None
+    return _default_index
 
 
 def closest_color_name(hex_color: str, palette: List[_NamedColor] | NamedColorIndex | None = None) -> str | None:
@@ -418,8 +446,9 @@ def draw_oklch_wheel(ax, plt, rows: List[Tuple[str, float, float, float]], chrom
                      radius: float, label_line_1: str | None = None,
                      label_line_2: str | None = None,
                      reverse_dot_fade: bool = False) -> None:
-    from matplotlib.patches import Circle, Wedge
-    from matplotlib.collections import PatchCollection
+    patches = import_module("matplotlib.patches")
+    Circle, Wedge = patches.Circle, patches.Wedge
+    PatchCollection = import_module("matplotlib.collections").PatchCollection
 
     radial_steps = 20
     hue_steps = 50
@@ -496,11 +525,12 @@ def show_swatch_grid(rows: List[Tuple[str, float, float, float]], chroma_ranges:
                      png_path: str = "palette_grid.png", show: bool = True, block: bool = False,
                      palette_name: Optional[str] = None) -> None:
     try:
-        import matplotlib.pyplot as plt
+        # The static app loads the packaged plotting stack only for PNG.
+        plt = import_module("matplotlib.pyplot")
     except ModuleNotFoundError as error:
         raise SystemExit("Matplotlib is required for previews and PNG export. Install it with: pip install -r requirements.txt") from error
 
-    from matplotlib.font_manager import fontManager
+    fontManager = import_module("matplotlib.font_manager").fontManager
 
     fonts = {font.name for font in fontManager.ttflist}
     title_font = "Oswald" if "Oswald" in fonts else "DejaVu Sans"

@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
-import json
-import inspection
-import exports
+import asyncio
 import hashlib
+import json
 import re
+import sys
 import tempfile
 from dataclasses import dataclass
 from functools import lru_cache
@@ -18,6 +18,8 @@ from urllib.parse import parse_qs
 from shiny import App, Inputs, Outputs, Session, reactive, render, ui
 
 import barfbow
+import exports
+import inspection
 
 
 APP_VERSION_DATE = "September 20, 2026"
@@ -513,6 +515,7 @@ def make_palette_state(
 WHEEL_RADIAL_STEPS = 36
 
 
+@lru_cache(maxsize=36 * 32)
 def _wheel_gradient(chroma: float, lightness: float) -> str:
     """Return a hue ring at one true OKLCh lightness and chroma."""
     stops = []
@@ -522,14 +525,18 @@ def _wheel_gradient(chroma: float, lightness: float) -> str:
     return ",".join(stops)
 
 
+def ring_lightness(index):
+    fraction = index / (WHEEL_RADIAL_STEPS - 1)
+    return 100 - fraction * (100 - barfbow.WHEEL_MIN_LIGHTNESS)
+
+
 @lru_cache(maxsize=32)
 def _wheel_surface_html(chroma: float) -> str:
     """Render the wheel as nested, gamut-fitted OKLCh lightness layers."""
     rings = []
     for radial_index in reversed(range(WHEEL_RADIAL_STEPS)):
         outer_fraction = min(1, (radial_index + 0.5) / (WHEEL_RADIAL_STEPS - 1))
-        lightness_fraction = radial_index / (WHEEL_RADIAL_STEPS - 1)
-        lightness = 100.0 - lightness_fraction * (100.0 - barfbow.WHEEL_MIN_LIGHTNESS)
+        lightness = ring_lightness(radial_index)
         inset = (1.0 - outer_fraction) * 50.0
         rings.append(
             '<span class="wheel-ring" '
@@ -604,29 +611,64 @@ def server(input: Inputs, output: Outputs, session: Session):
             "accents": [barfbow.oklch_to_srgb_hex(62, 85, settings[h]) for h in ("h1", "h2")],
         })
 
-    @reactive.effect
-    @reactive.event(input.surface)
-    async def surface():
-        chroma = max(0, min(100, float(input.surface())))
+    # Background work runs outside the reactive flush. Yield frequently even on
+    # single-threaded WebAssembly, where a thread pool is unavailable.
+    tasks = set()
+    requested_names = set()
+
+    def schedule(coroutine):
+        task = asyncio.create_task(coroutine)
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    def stop():
+        for task in tasks:
+            task.cancel()
+
+    session.on_ended(stop)
+
+    async def send_surface(chroma):
+        for i in range(WHEEL_RADIAL_STEPS):
+            _wheel_gradient(chroma, ring_lightness(i))
+            await asyncio.sleep(0)
         await session.send_custom_message("surface", [chroma, _wheel_surface_html(chroma)])
 
     @reactive.effect
+    @reactive.event(input.surface)
+    def surface():
+        schedule(send_surface(max(0, min(100, float(input.surface())))))
+
+    async def send_names():
+        for _ in barfbow.warm_color_name_index():
+            await asyncio.sleep(0)
+        found = {}
+        while requested_names:
+            color = requested_names.pop()
+            found[color] = barfbow.closest_color_name(color)
+            if len(found) % 20 == 0:
+                await asyncio.sleep(0)
+        await session.send_custom_message("names", found)
+
+    @reactive.effect
     @reactive.event(input.lookup)
-    async def names():
-        colors = list(input.lookup())[:1000]
-        await session.send_custom_message("names", {
-            color: barfbow.closest_color_name(color)
-            for color in colors if re.fullmatch("#[0-9A-F]{6}", color)
-        })
+    def names():
+        idle = not requested_names
+        requested_names.update(color for color in list(input.lookup())[:1000]
+                               if re.fullmatch("#[0-9A-F]{6}", color))
+        if idle and requested_names:
+            schedule(send_names())
 
     def register(fmt):
         extension = "R" if fmt == "r" else fmt
 
         @output(id="download_" + fmt)
         @render.download_button(filename=lambda: f"{current().palette_name}.{extension}")
-        def download():
+        async def download():
             state = current()
             if fmt == "png":
+                if sys.platform == "emscripten" and "matplotlib" not in sys.modules:
+                    import micropip
+                    await micropip.install("matplotlib")
                 with tempfile.TemporaryDirectory(prefix="barfbow-shiny-") as tmp:
                     path = Path(tmp) / "palette.png"
                     barfbow.show_swatch_grid(

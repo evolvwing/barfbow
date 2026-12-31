@@ -73,6 +73,7 @@
     el("interval").hidden = s.divergent || s.c_mode !== "k";
     el("delta_c").disabled = s.delta_mode === "halve";
     for (const key in controls) el(key+"_num").disabled = el(key).disabled;
+    el("c_interval").disabled = el("c_interval_num").disabled = el("interval").hidden;
     el("preset").value = Object.keys(presets).find(key=>equal(s,{...defaults,...presets[key]})) || "";
     el("undo").disabled = !history.length;
     el("redo").disabled = !future.length;
@@ -98,6 +99,7 @@
     el(group).append(row);
     const range = el(key), number = el(key+"_num");
     for (const node of [range,number]) Object.assign(node,{min,max,step});
+    if (step !== 1) number.step = "any";
     range.oninput = () => {
       apply({...settings,[key]:range.valueAsNumber},drag !== key,55);
       drag = key;
@@ -152,6 +154,7 @@
   const resize = new ResizeObserver(()=>{
     if(!data) return;
     for(const [label,track] of tracks) paint(track.firstChild,data.strips[label]);
+    markers();
     const n = data.rows.length;
     const steps = Math.min(n-1,Math.max(1,Math.floor(el("ticks").clientWidth/48)));
     el("ticks").replaceChildren(...Array.from({length:steps+1},(_,i)=>{
@@ -196,6 +199,20 @@
   }
   el("index").onchange = e => select(Number(e.target.value)-1);
   el("bg").oninput = () => {showPair();examples();};
+  function markers() {
+    const n = data.rows.length;
+    for (const node of tracks.values()) {
+      node.querySelectorAll(".marker").forEach(m=>m.remove());
+      const width = Math.max(node.clientWidth/n,5);
+      for(const j of new Set([index,...(view ? data.pairs[view].slice(0,2) : [])])) {
+        const marker = document.createElement("span");
+        marker.className = "marker"+(j===index ? "" : " paired");
+        marker.style.width = width+"px";
+        marker.style.left = ((j+.5)*node.clientWidth/n-width/2)+"px";
+        node.append(marker);
+      }
+    }
+  }
   function showPair() {
     const label = view || "Original";
     const [a,b] = data.pairs[label];
@@ -220,16 +237,8 @@
       node.setAttribute("aria-valuemax",n);
       node.setAttribute("aria-valuenow",index+1);
       node.setAttribute("aria-valuetext",(index+1)+" "+data.strips[label][index]);
-      node.querySelectorAll(".marker").forEach(m=>m.remove());
-      const width = Math.max(node.clientWidth/n,5);
-      for(const j of new Set([index,...(view ? data.pairs[view].slice(0,2) : [])])) {
-        const marker = document.createElement("span");
-        marker.className = "marker"+(j===index ? "" : " paired");
-        marker.style.width = width+"px";
-        marker.style.left = Math.max(0,Math.min(node.clientWidth-width,(j+.5)*node.clientWidth/n-width/2))+"px";
-        node.append(marker);
-      }
     }
+    markers();
     showPair();
     highlightRow();
     wheels();
@@ -252,7 +261,8 @@
       box.scrollTop = y-box.clientHeight/2;
   }
   function table() {
-    if(!data || !el("table").open) return;
+    if(!el("table").open) {el("rows").replaceChildren();return;}
+    if(!data) return;
     el("rows").innerHTML = data.rows.map(([hex,L,C,h,fit],i)=>
       '<tr><td>'+(i+1)+'</td><td><i style="background:'+hex+'"></i>'+hex+
       '</td><td>'+L+'</td><td>'+C+'</td><td>'+fit.toFixed(3)+'</td><td>'+h+'</td><td></td></tr>').join("");
@@ -310,7 +320,10 @@
       }).join("");
       for(const [,c] of full) if(!surfaces.has(c) && !pending.has(c)) {
         pending.add(c);
-        setTimeout(()=>send("surface",c),30+pending.size*60);
+        setTimeout(()=>{
+          if (document.querySelector('[data-c="'+c+'"]')) send("surface",c);
+          else pending.delete(c);
+        },80+pending.size*45);
       }
     }
     const discs = el("discs");
@@ -381,6 +394,10 @@
       (settings.neutral && settings.divergent && settings.n>2 ? " Wheels show endpoint chroma. Dots taper to neutral." : ""));
     text("checks","Displayed lightness · "+data.reversals+" reversals · "+data.flat_steps+
       " flat steps · "+(settings.n-data.unique)+" duplicate samples");
+    const single = data.blocks.length===1;
+    el("delta_mode").disabled = single;
+    el("delta_c").disabled = el("delta_c_num").disabled = single || settings.delta_mode==="halve";
+    el("block").hidden = single;
     el("block").replaceChildren(...data.blocks.map(([key,c,a,b],i)=>
       new Option(key+" · "+(+c.toFixed(2))+"% · samples "+(a+1)+"–"+(b+1),i)));
     if (!tracks.size) makeTracks();
@@ -389,7 +406,7 @@
     table();
     select(index);
     compare();
-    el("studio").dataset.ready = revision;
+    el("studio").dataset.ready = data.revision;
   }
   el("studio").inert = true;
   el("files").append(el("downloads"));
