@@ -5,10 +5,10 @@
   const text = (id, value) => el(id).textContent = value;
   const controls = {
     n:["basic","Samples · N",2,1000,1],
-    h_orbits:["angles","Hue orbits", -8,8,.01],
+    h_orbits:["angles","Hue orbits", -8,8,.1],
     h1:["angles","Starting hue · °",0,360,.1],
     h2:["angles","Second hue · °",0,360,.1],
-    l_cycles:["levels","Lightness cycles",.1,12,.01],
+    l_cycles:["levels","Lightness cycles",.1,12,.1],
     l1:["levels","Starting lightness · %",0,100,.1],
     l2:["levels","Peak or trough · %",0,100,.1],
     c1:["levels","Initial chroma · %",0,100,.1],
@@ -81,6 +81,8 @@
         // A previous server reply must not overwrite a new draft being typed.
         if (node.type==="number" && node===document.activeElement && node.dataset.draft) continue;
         if (node.valueAsNumber !== s[key]) node.value = s[key];
+        // The thumb may snap to a nearby tenth for an exact typed or shared value.
+        if (node===el(key)) node.setAttribute("aria-valuetext",String(s[key]));
       }
     }
     for (const key of ["c_mode","delta_mode"]) el(key).value = s[key];
@@ -118,7 +120,8 @@
     for (const node of [range,number]) Object.assign(node,{min,max,step});
     if (step !== 1) number.step = "any";
     range.oninput = () => {
-      apply({...settings,[key]:range.valueAsNumber},drag !== key,55);
+      const value = Math.round(range.valueAsNumber * 10) / 10;
+      apply({...settings,[key]:value},drag !== key,55);
       drag = key;
     };
     range.onchange = () => drag = null;
@@ -242,7 +245,6 @@
       pair.id = "pair-"+label;
       pair.setAttribute("aria-controls","distances");
       pair.textContent = label;
-      pair.append(document.createElement("span"));
       line.append(pair);
       action("pair-"+label,()=>{
         view = view===label ? "" : label;
@@ -348,10 +350,6 @@
     for (const [label,node] of tracks) {
       const [a,b,d] = data.pairs[label];
       const button = el("pair-"+label);
-      const badge = button.lastChild;
-      badge.textContent = (a+1)+" + "+(b+1);
-      badge.style.setProperty("--a",data.strips[label][a]);
-      badge.style.setProperty("--b",data.strips[label][b]);
       button.title = "Compare closest pair · OKLab distance "+d.toFixed(5);
       button.classList.toggle("active",label===view);
       button.setAttribute("aria-pressed",String(label===view));

@@ -31,7 +31,9 @@ Choose the number of colors (`N`), then set how many times the palette should or
 
 Choose **Categorical**, **Sequential**, or either diverging example from the
 preset menu. Set the sample count and open **Advanced controls** to change
-hue, OKLCh lightness or chroma. Type an exact value alongside any slider.
+hue, OKLCh lightness or chroma. Sliders move in tenths, except for sample
+counts and group sizes, which use whole numbers. Type finer values beside
+the sliders to preserve them in shared links and exports.
 For example, the categorical preset uses 3.6 turns and both diverging presets
 use 301 samples. The app reads the CLI defaults, including ΔC = −30.
 Chroma clamps separately in each block, so the default sequence is 85, 55,
@@ -71,7 +73,8 @@ The nearest pair in each strip minimizes Euclidean distance in OKLab after
 conversion of that strip's **displayed 8-bit sRGB** values. The three
 color-vision simulations use Machado et al. (2009) at severity 1.0.
 Click a row label to mark its closest pair in the strips, wheels and table.
-This opens **Distinguishability** beneath the wheels. Use **Line
+The sample numbers and distance appear in **Distinguishability** beneath the
+wheels. Use **Line
 width** and **Point diameter** to preview the pair at your figure's mark sizes
 in CSS pixels. Changing the background changes the visual comparison while
 the distance stays fixed. No distance guarantees readability. Add labels

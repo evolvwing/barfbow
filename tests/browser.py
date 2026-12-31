@@ -66,6 +66,8 @@ def check_first_view(page, find, settings):
     strip = find("#original .track").bounding_box()
     assert strip["height"] > 36, strip
     assert not find("#distances").evaluate("node => node.open")
+    for label in app.inspection.VIEWS:
+        assert find("#pair-" + label).inner_text().strip() == label
     if page.viewport_size["width"] >= 1024:
         expect(find("#views .track")).to_have_count(4)
         for track in find("#views .track").all():
@@ -97,6 +99,43 @@ def check_first_view(page, find, settings):
     expect(find("#hex")).to_have_text("Copy " + state.rows[i][0])
 
 
+def check_slider_precision(page, find):
+    """Mouse drags snap to tenths, but other edits keep typed precision."""
+    def drag(key, digits):
+        slider = find("#" + key)
+        slider.scroll_into_view_if_needed()
+        box = slider.bounding_box()
+        y = box["y"] + box["height"] / 2
+        page.mouse.move(box["x"] + box["width"] * 0.17, y)
+        page.mouse.down()
+        values = set()
+        try:
+            for fraction in (0.26, 0.39, 0.53, 0.71):
+                page.mouse.move(box["x"] + box["width"] * fraction, y)
+                value = float(find("#" + key + "_num").input_value())
+                assert value == round(value, digits), (key, value)
+                values.add(value)
+        finally:
+            page.mouse.up()
+        assert len(values) > 1, (key, values)
+        expect(find("#generate_link")).to_be_enabled(timeout=30000)
+
+    drag("h_orbits", 1)
+    number(find, "h_orbits", 3.67)
+    drag("l_cycles", 1)
+    number(find, "l_cycles", 2.34)
+    drag("n", 0)
+    edit(find, "#c_mode", lambda node: node.select_option("k"))
+    drag("c_interval", 0)
+    expect(find("#h_orbits_num")).to_have_value("3.67")
+    expect(find("#l_cycles_num")).to_have_value("2.34")
+    find("#generate_link").click()
+    shared = find("#fallback").input_value()
+    settings = app.resolve(urlsplit(shared).query)
+    assert (settings["h_orbits"], settings["l_cycles"]) == (3.67, 2.34)
+    check_palette(page, open_app(page, shared), settings)
+
+
 def test_laptop(browser, url, width, height):
     page = browser.new_page(viewport={"width": width, "height": height})
     find = open_app(page, url)
@@ -109,6 +148,8 @@ def test_laptop(browser, url, width, height):
     find("#delta_c_num").scroll_into_view_if_needed()
     for wheel in find(".wheel").all():
         expect(wheel).to_be_in_viewport(ratio=0.999)
+    if width == 1280:
+        check_slider_precision(page, find)
     page.close()
     print(width, height, "first view and named swatches passed", flush=True)
 
