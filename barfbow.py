@@ -2,7 +2,9 @@
 # -*- coding: utf-8 -*-
 
 """
-barfbow — OKLCh palette generator with BVM simulations.
+barfbow — OKLCh palette generator with color vision simulations.
+
+Simulations use the linear RGB matrices of Machado et al. (2009) at severity 1.0.
 
 Update vs v2-7
 --------------
@@ -11,7 +13,8 @@ Update vs v2-7
   next block after each full lightness cycle.
 """
 
-from typing import List, Optional, Tuple
+from functools import lru_cache
+from typing import List, NamedTuple, Optional, Tuple
 import argparse
 import csv
 import sys
@@ -153,9 +156,75 @@ def named_color_palette(color_names_path: Path = COLOR_NAMES_PATH) -> List[Tuple
                 continue
     return palette
 
-def closest_color_name(hex_color: str, palette: List[Tuple[str, Tuple[float, float, float]]] | None = None) -> str | None:
+_Lab = Tuple[float, float, float]
+_NamedColor = Tuple[str, _Lab]
+
+
+class _ColorNode(NamedTuple):
+    index: int
+    left: Optional["_ColorNode"]
+    right: Optional["_ColorNode"]
+
+
+def _squared_distance(target: _Lab, candidate: _Lab) -> float:
+    return sum((target[index] - candidate[index]) ** 2 for index in range(3))
+
+
+class NamedColorIndex:
+    """Balanced k-d tree for exact nearest-name lookup in a fixed OKLab palette."""
+
+    def __init__(self, palette: List[_NamedColor]):
+        self._colors = tuple(palette)
+        self._root = self._build(list(range(len(self._colors))), 0)
+
+    def _build(self, indices: List[int], axis: int) -> _ColorNode | None:
+        if not indices:
+            return None
+        indices.sort(key=lambda index: self._colors[index][1][axis])
+        middle = len(indices) // 2
+        next_axis = (axis + 1) % 3
+        return _ColorNode(
+            indices[middle],
+            self._build(indices[:middle], next_axis),
+            self._build(indices[middle + 1:], next_axis),
+        )
+
+    def closest_name(self, hex_color: str) -> str | None:
+        if self._root is None:
+            return None
+        target = hex_to_oklab(hex_color)
+        best = (float("inf"), len(self._colors))
+
+        def visit(node: _ColorNode, axis: int) -> None:
+            nonlocal best
+            index, left, right = node
+            candidate = self._colors[index][1]
+            # Break ties by original CSV order, independent of tree traversal.
+            best = min(best, (_squared_distance(target, candidate), index))
+            gap = target[axis] - candidate[axis]
+            near, far = (left, right) if gap < 0 else (right, left)
+            next_axis = (axis + 1) % 3
+            if near is not None:
+                visit(near, next_axis)
+            # At equality the other side may contain an earlier tied name.
+            if far is not None and gap ** 2 <= best[0]:
+                visit(far, next_axis)
+
+        visit(self._root, 0)
+        return self._colors[best[1]][0]
+
+
+@lru_cache(maxsize=1)
+def default_color_name_index() -> NamedColorIndex:
+    """Share the bundled name index across live previews and PNG exports."""
+    return NamedColorIndex(named_color_palette())
+
+
+def closest_color_name(hex_color: str, palette: List[_NamedColor] | NamedColorIndex | None = None) -> str | None:
     if palette is None:
-        palette = named_color_palette()
+        palette = default_color_name_index()
+    if isinstance(palette, NamedColorIndex):
+        return palette.closest_name(hex_color)
     if not palette:
         return None
 
@@ -163,10 +232,10 @@ def closest_color_name(hex_color: str, palette: List[Tuple[str, Tuple[float, flo
     best_name = None
     best_distance = float("inf")
     for name, candidate in palette:
-            distance = sum((target[index] - candidate[index]) ** 2 for index in range(3))
-            if distance < best_distance:
-                best_distance = distance
-                best_name = name
+        distance = _squared_distance(target, candidate)
+        if distance < best_distance:
+            best_distance = distance
+            best_name = name
     return best_name
 
 def swatch_label_stride(color_count: int) -> int:
@@ -190,7 +259,7 @@ def swatch_number_labels(color_count: int) -> List[int]:
 def swatch_color_names(hex_list: List[str]) -> dict[int, str]:
     stride = swatch_label_stride(len(hex_list))
     label_indices = range(0, len(hex_list), stride)
-    palette = named_color_palette()
+    palette = default_color_name_index()
     return {
         index: name
         for index in label_indices
@@ -233,13 +302,11 @@ def build_divergent_palette(N: int, h1: float, h2: float, L1: float, L2: float,
     second_block_count = N - split_index
 
     def L_i(i: int) -> float:
+        if N <= 2:
+            return L2
         if i < split_index:
-            if split_index == 1:
-                return L2
             progress = i / float(split_index - 1)
             return L1 + progress * (L2 - L1)
-        if second_block_count <= 1:
-            return L2
         if N % 2 == 1:
             progress = (i - split_index + 1) / float(second_block_count)
         else:
@@ -592,6 +659,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  k           change chroma every k colors; k is floored and made positive\n\n"
             "Divergent mode:\n"
             "  --divergent uses two fixed hues instead of hue stepping.\n"
+            "  With N=2, both hues use L2. With N>=3, both outer colors use L1.\n"
             "  Colors 1..ceil(N/2) use h1/c1; the rest use h2/(c1 + deltaC).\n"
             "  In divergent mode, deltaC defaults to 0 unless explicitly provided.\n"
             "  L-cycles is forced to 1. If --h2 is omitted, h2 defaults to h1 + 180.\n\n"

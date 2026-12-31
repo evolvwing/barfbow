@@ -10,6 +10,7 @@ import io
 import re
 import tempfile
 from dataclasses import dataclass
+from functools import lru_cache
 from math import atan2, ceil, cos, degrees, floor, radians, sin
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -609,6 +610,7 @@ def _wheel_gradient(chroma: float, lightness: float) -> str:
     return ",".join(stops)
 
 
+@lru_cache(maxsize=32)
 def _wheel_surface_html(chroma: float) -> str:
     """Render the wheel as nested, gamut-fitted OKLCh lightness layers."""
     rings = []
@@ -1476,7 +1478,7 @@ app_ui = ui.page_fluid(
 )
 
 
-NAME_PALETTE = barfbow.named_color_palette()
+NAME_PALETTE = barfbow.default_color_name_index()
 
 
 def server(input: Inputs, output: Outputs, session: Session):
