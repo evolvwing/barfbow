@@ -43,6 +43,76 @@ def number(find, key, value):
     edit(find, "#" + key + "_num", enter)
 
 
+def check_first_view(page, find, settings):
+    """Check geometry before clicking anything that might scroll the document."""
+    state = app.build(settings)
+    blocks = len(state.chroma_ranges)
+    wheel_count = 1 if blocks == 1 else blocks + 1  # Overview plus the preset's blocks
+    expect(find(".wheel .wheel-surface")).to_have_count(wheel_count, timeout=30000)
+    labels = find("#swatchNames button[data-index]")
+    for i in (0, len(state.rows) - 1):
+        name = app.barfbow.closest_color_name(state.rows[i][0])
+        expect(find(f'#swatchNames button[data-index="{i}"]')).to_have_text(name, timeout=30000)
+    assert find("#studio").evaluate("""e => window.scrollY === 0 &&
+        document.documentElement.scrollWidth <= window.innerWidth + 1 &&
+        e.scrollWidth <= e.clientWidth + 1"""), page.viewport_size
+    expect(find(".wheel")).to_have_count(wheel_count)
+    for wheel in find(".wheel").all():
+        expect(wheel).to_be_in_viewport(ratio=0.999)
+        assert wheel.evaluate("""node => {
+            const r = node.getBoundingClientRect();
+            return node.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2));
+        }"""), page.viewport_size
+    strip = find("#original .track").bounding_box()
+    assert strip["height"] > 36, strip
+    assert not find("#distances").evaluate("node => node.open")
+    if page.viewport_size["width"] >= 1024:
+        expect(find("#views .track")).to_have_count(4)
+        for track in find("#views .track").all():
+            box = track.bounding_box()
+            assert box["height"] > 30, box
+            assert all(abs(box[k] - strip[k]) < 1 for k in ("x", "width")), (box, strip)
+
+    # Rotated labels have overlapping axis-aligned bounding boxes. Distances
+    # perpendicular to their baselines measure the actual space between lines.
+    visible = labels.evaluate_all("""nodes => nodes.map(node => {
+        const r = node.getBoundingClientRect();
+        const m = new DOMMatrix(getComputedStyle(node).transform);
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        return {index: Number(node.dataset.index), name: node.textContent,
+                visible: node.contains(document.elementFromPoint(x, y)),
+                center: y * m.a - x * m.b, height: node.offsetHeight};
+    })""")
+    assert len(visible) >= 4, visible
+    for label in visible:
+        assert label["visible"], label
+        color = state.rows[label["index"]][0]
+        assert label["name"] == app.barfbow.closest_color_name(color), label
+    for a, b in zip(visible, visible[1:]):
+        assert a["index"] < b["index"], (a, b)
+        assert abs(a["center"] - b["center"]) >= (a["height"] + b["height"]) / 2 - 1, (a, b)
+    i = visible[1]["index"]
+    labels.nth(1).click()
+    expect(find("#index")).to_have_value(str(i + 1))
+    expect(find("#hex")).to_have_text("Copy " + state.rows[i][0])
+
+
+def test_laptop(browser, url, width, height):
+    page = browser.new_page(viewport={"width": width, "height": height})
+    find = open_app(page, url)
+    check_first_view(page, find, app.DEFAULTS)
+    choose(find, "categorical")
+    settings = app.DEFAULTS | app.README_PRESETS["categorical"]
+    del settings["label"]
+    check_first_view(page, find, settings)
+    find("#advanced summary").click()
+    find("#delta_c_num").scroll_into_view_if_needed()
+    for wheel in find(".wheel").all():
+        expect(wheel).to_be_in_viewport(ratio=0.999)
+    page.close()
+    print(width, height, "first view and named swatches passed", flush=True)
+
+
 def check_palette(page, find, settings):
     state = app.build(settings)
     expect(find("#slug")).to_have_text(state.palette_name)
@@ -92,6 +162,7 @@ def test_layout(browser, url, width):
         assert urlsplit(shared).path == urlsplit(url).path
         assert app.resolve(urlsplit(shared).query) == settings
         find = open_app(page, shared)
+        check_first_view(page, find, settings)
         check_palette(page, find, settings)
         assert find("#studio").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
         print(width, key, "URL, controls, endpoints, CSV and R", flush=True)
@@ -117,6 +188,7 @@ def test_layout(browser, url, width):
             find("#scroll").press("ArrowUp")
             if phone:
                 assert find("#live").bounding_box()["y"] < 10
+            expect(find(".wheel").first).to_be_in_viewport(ratio=0.999)
             find("#advanced summary").click()
             number(find, "h1", 281)
             expect(find("#table")).to_have_attribute("open","")
@@ -164,12 +236,17 @@ def test_layout(browser, url, width):
     assert find("#copyValue").input_value().startswith('c("#')
     find("#save").click()
     find("#pair-Protanopia").click()
+    expect(find("#distances")).to_have_attribute("open","")
+    expect(find("#pairLabel")).to_contain_text("Protanopia")
+    expect(find(".wheel").last).to_be_in_viewport(ratio=0.999)
     expect(find("#original .marker")).to_have_count(2)
     expect(find("#discs circle.paired-dot").first).to_be_attached()
     find("#stroke").fill("4")
     find("#diameter").fill("9")
     expect(find("#pair .test-line").first).to_have_css("height","4px")
     expect(find("#pair .test-dots i").first).to_have_css("width","9px")
+    find("#distances summary").click()
+    expect(find("#original .marker")).to_have_count(1)
     edit(find,"#optimize",lambda node: node.click())
     expect(find("#result")).to_contain_text("Applied")
     expect(find("#difference canvas")).to_have_count(2)
@@ -200,6 +277,8 @@ def test_layout(browser, url, width):
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+        for width, height in ((1280, 720), (1024, 768)):
+            test_laptop(browser, sys.argv[1], width, height)
         for size in (1440, 390):
             test_layout(browser, sys.argv[1], size)
         browser.close()

@@ -37,6 +37,10 @@ use 301 samples. The app reads the CLI defaults, including ΔC = −30.
 Chroma clamps separately in each block, so the default sequence is 85, 55,
 25, 0. Half a lightness cycle can still have multiple hue or fixed-size blocks.
 
+- Tap a name above the palette to select its swatch and copy the HEX.
+  The labels adapt to the available width and include both endpoints.
+  The original strip and OKLCh wheels stay visible as you scroll through
+  the controls. On short landscape screens the wheels precede the simulations.
 - Tap a strip to copy its displayed HEX. With a strip focused, use arrow keys,
   Home and End to select, then Enter or Space to copy. The sample field reaches
   every value even when the display has fewer pixels than samples. The pinned
@@ -66,13 +70,14 @@ Chroma clamps separately in each block, so the default sequence is 85, 55,
 The nearest pair in each strip minimizes Euclidean distance in OKLab after
 conversion of that strip's **displayed 8-bit sRGB** values. The three
 color-vision simulations use Machado et al. (2009) at severity 1.0.
-Select a pair to mark its columns, wheel dots and table rows. Use **Line
+Click a row label to mark its closest pair in the strips, wheels and table.
+This opens **Distinguishability** beneath the wheels. Use **Line
 width** and **Point diameter** to preview the pair at your figure's mark sizes
 in CSS pixels. Changing the background changes the visual comparison while
 the distance stays fixed. No distance guarantees readability. Add labels
 or shapes when needed.
 
-**Optimize distinguishability** searches nearby hue, lightness, chroma and
+**Optimize** searches nearby hue, lightness, chroma and
 orbit settings, keeping the sample count and progression mode. It applies a
 change only if the smallest pair distance across all five views increases.
 The preview shows both strips and the changed parameters. Undo restores the
@@ -250,7 +255,8 @@ shiny run --port 8000 app.py
 In another terminal run `python tests/browser.py http://127.0.0.1:8000/`.
 Set `CHROMIUM` to use a specific executable. The browser test exercises
 1440 × 844 and touch-enabled 390 × 844 layouts, restores each preset from
-a fresh URL and compares all CSV and R colors with the engine.
+a fresh URL and compares all CSV and R colors with the engine. It also
+checks wheel visibility and named swatches at 1280 × 720 and 1024 × 768.
 
 Build a static preview into a new directory, then serve it locally.
 

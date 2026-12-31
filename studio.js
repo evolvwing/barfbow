@@ -59,6 +59,7 @@
       // Leave keyboard focus on the strip when copying is blocked.
       text(message,link ? "Select and copy the link above." : "Tap the field to select and copy.");
       if (link) fallback.select();
+      else copyTimer = setTimeout(()=>text(message,""),2600);
     }
   }
   function request(search, optimize = false, delay = 0) {
@@ -196,35 +197,68 @@
     }));
     bar.classList.toggle("has-midpoint", data.settings.divergent && n>2);
   }
+  // The name row points at swatch centers. Leave enough room perpendicular
+  // to the slanted text, even when rounding to whole sample indices.
+  function nameSlots() {
+    const bar = el("swatchNames"), n = data.rows.length;
+    const width = tracks.get("Original").clientWidth;
+    const stride = Math.max(1, Math.ceil(n * 27 / Math.max(1,width)));
+    const count = Math.max(2, Math.min(32, 1 + Math.floor((n-1) / stride)));
+    const key = n + "/" + count;
+    if (bar.dataset.key === key) return false;
+    bar.dataset.key = key;
+    bar.replaceChildren();
+    for (let j=0; j<count; j++) {
+      const i = Math.round(j*(n-1)/(count-1));
+      const button = document.createElement("button");
+      button.dataset.index = i;
+      button.style.left = (100*(i+0.5)/n)+"%";
+      button.onclick = () => {select(i);copy(data.rows[i][0]);};
+      bar.append(button);
+    }
+    return true;
+  }
   const resize = new ResizeObserver(()=>{
     if(!data) return;
     for(const [label,track] of tracks) paint(track.firstChild,data.strips[label]);
     markers();
     ticks();
+    if(nameSlots()) lookup();
     compare();
   });
+  // Keep the palette and wheels together once the simulations scroll away.
+  const pin = new ResizeObserver(()=>{
+    const height = el("live").offsetHeight + el("wheels").offsetHeight;
+    el("studio").style.setProperty("--pin-height",height+"px");
+  });
+  pin.observe(el("live"));
+  pin.observe(el("wheels"));
   function makeTracks() {
     for(const label in data.strips) {
-      const line = document.createElement("div");
-      line.className = "line";
-      line.innerHTML = "<b>"+label+"</b><button id='pair-"+label+"'></button>";
-      if (label==="Original") {
-        line.firstChild.textContent = "Original palette";
-        line.classList.add("source-pair");
-      }
-      el("views").append(line);
+      const line = label==="Original" ? el("original") : document.createElement("div");
+      line.className = "band";
+      if (label!=="Original") el("views").append(line);
+      const pair = document.createElement("button");
+      pair.id = "pair-"+label;
+      pair.setAttribute("aria-controls","distances");
+      pair.textContent = label;
+      pair.append(document.createElement("span"));
+      line.append(pair);
       action("pair-"+label,()=>{
         view = view===label ? "" : label;
+        el("distances").open = !!view;
         select(view ? data.pairs[label][0] : index);
+        if (view) el("inspector").scrollIntoView({block:"nearest"});
       });
       const node = document.createElement("div");
       node.className = "track";
       node.tabIndex = 0;
       node.setAttribute("role","slider");
       node.setAttribute("aria-label",label);
+      node.title = "Click to copy · Arrow keys to inspect · Home / End for endpoints";
       node.setAttribute("aria-valuemin",1);
       node.append(document.createElement("canvas"));
-      (label==="Original" ? el("original") : el("views")).append(node);
+      line.append(node);
       tracks.set(label,node);
       node.onclick = e => {
         const rect = node.getBoundingClientRect();
@@ -240,7 +274,7 @@
         if (e.key==="Enter" || e.key===" ") {e.preventDefault();copy(data.strips[label][index]);}
       };
     }
-    resize.observe(el("original"));
+    resize.observe(tracks.get("Original"));
   }
   el("index").onchange = e => select(Number(e.target.value)-1);
   el("bg").oninput = () => {showPair();examples();};
@@ -273,7 +307,7 @@
     const [a,b,d] = data.pairs[label];
     const stroke = el("stroke").valueAsNumber || 2;
     const diameter = el("diameter").valueAsNumber || 6;
-    text("pairLabel",label+" · #"+(a+1)+" and #"+(b+1)+" · distance "+d.toFixed(5));
+    text("pairLabel",label+" · #"+(a+1)+" + #"+(b+1)+" · Δ "+d.toFixed(5));
     el("pair").style.background = el("bg").value;
     el("pair").innerHTML = [a,b].map(i=>{
       const hex = data.strips[label][i];
@@ -290,6 +324,14 @@
     }
     text("pairHex",[a,b].map(i=>"#"+(i+1)+"  "+data.strips[label][i]).join("      "));
   }
+  el("distances").ontoggle = () => {
+    if(!data) return;
+    const next = el("distances").open ? view || "Original" : "";
+    if (next!==view) {
+      view = next;
+      select(view ? data.pairs[view][0] : index);
+    }
+  };
   function profile() {
     if (data && el("light").open) drawProfile(el("profile"),data,index,select);
   }
@@ -302,11 +344,15 @@
     el("index").value = index+1;
     const [hex,L,C,h,fit] = data.rows[index];
     text("hex","Copy "+hex);
-    text("coordinates","L "+L+"% · h "+h+"° · C "+C+"% requested / "+(+fit.toFixed(2))+"% fitted");
+    text("coordinates","L "+L+"% · h "+h+"° · C "+C+"% → "+(+fit.toFixed(2))+"% fitted");
     for (const [label,node] of tracks) {
       const [a,b,d] = data.pairs[label];
       const button = el("pair-"+label);
-      button.textContent = "#"+(a+1)+" + #"+(b+1)+" · "+d.toFixed(5);
+      const badge = button.lastChild;
+      badge.textContent = (a+1)+" + "+(b+1);
+      badge.style.setProperty("--a",data.strips[label][a]);
+      badge.style.setProperty("--b",data.strips[label][b]);
+      button.title = "Compare closest pair · OKLab distance "+d.toFixed(5);
       button.classList.toggle("active",label===view);
       button.setAttribute("aria-pressed",String(label===view));
       button.setAttribute("aria-label",label+" closest pair, samples "+(a+1)+" and "+(b+1)+", distance "+d.toFixed(5));
@@ -365,7 +411,17 @@
     if (row) {select(row.sectionRowIndex);copy(data.rows[index][0]);}
   };
   function fillNames() {
-    text("nickname",names.get(data.rows[index][0]) || "");
+    const current = names.get(data.rows[index][0]) || "";
+    text("nickname",current);
+    el("nickname").title = current;
+    for (const button of el("swatchNames").children) {
+      const i = +button.dataset.index, hex = data.rows[i][0];
+      const name = names.get(hex) || "";
+      button.hidden = !name;
+      if (name!==button.textContent) button.textContent = name;
+      button.title = name+" · #"+(i+1)+" · "+hex;
+      button.classList.toggle("current",i===index);
+    }
     if(el("table").open) data.rows.forEach(([hex],i)=>{
       const row = el("rows").children[i];
       const name = names.get(hex) || "";
@@ -376,13 +432,14 @@
     clearTimeout(nameTimer);
     fillNames();
     nameTimer = setTimeout(()=>{
-      const colors = el("table").open ? data.strips.Original : [data.rows[index][0]];
+      const colors = el("table").open ? data.strips.Original :
+        [data.rows[index][0], ...Array.from(el("swatchNames").children,
+                                           button=>data.rows[+button.dataset.index][0])];
       const missing = [...new Set(colors.filter(c=>!names.has(c)))];
       if(missing.length) send("lookup",missing);
-    },450);
+    },200);
   }
   el("block").onchange = e => select(data.blocks[+e.target.value][2]);
-  el("wheels").ontoggle = () => wheels();
   el("discs").onclick = e => {
     if(e.target.matches("circle")) {
       select(+e.target.dataset.index);
@@ -391,7 +448,7 @@
   };
   const pending = new Set();
   function wheels() {
-    if(!data || !el("wheels").open) return;
+    if(!data) return;
     const selected = data.blocks.findIndex(([,,a,b])=>index>=a && index<=b);
     el("block").value = selected;
     const blocks = data.blocks.length<=4 ? data.blocks : [data.blocks[selected]];
@@ -408,7 +465,10 @@
             '" cy="'+(110-radius*Math.cos(angle))+'" r="3" fill="'+hex+'" stroke="'+
             (L>55?"black":"white")+'"><title>#'+(j+1)+' '+hex+'</title></circle>');
         }
-        return '<div class="disc">'+name+' · C '+(+c.toFixed(2))+'% · '+(a+1)+'–'+(b+1)+
+        const title = name+" · C "+(+c.toFixed(2))+"% · "+(a+1)+"–"+(b+1);
+        return '<div class="disc" title="'+title+'"><div class="caption">'+
+          '<b>'+(name==="Overview" ? "All" : name)+'</b> <span>'+ (+c.toFixed(2))+
+          '%</span><small>'+(a+1)+'–'+(b+1)+'</small></div>'+
           '<div class="wheel"><div data-c="'+c+'">'+(surfaces.get(c)||"")+
           '</div><svg viewBox="0 0 220 220">'+dots.join("")+'</svg></div></div>';
       }).join("");
@@ -517,6 +577,7 @@
       new Option(key+" · "+(+c.toFixed(2))+"% · samples "+(a+1)+"–"+(b+1),i)));
     if (!tracks.size) makeTracks();
     for(const [label,node] of tracks) paint(node.firstChild,data.strips[label]);
+    nameSlots();
     ticks();
     if (!previous || settings.divergent!==previous.settings.divergent ||
         settings.l_cycles!==previous.settings.l_cycles)
