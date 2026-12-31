@@ -277,7 +277,10 @@ ZIP, run only the second command in the download folder. The launcher uses
 only Python's standard library and listens on this computer at
 `http://127.0.0.1:8008/barfbow/`. Leave the terminal open during review and
 press Ctrl+C to stop. Preview links work locally while the server is running.
-To try ASE or R files directly, extract the `examples` folder.
+To try ASE or R files directly, extract the `examples` folder. With ggplot2
+installed, run `Rscript tests/check_exports.R path/to/examples` from the
+repository to check the seven R scripts against their CSVs and verify the
+discrete and continuous ggplot2 scales.
 
 ### Release checks
 
