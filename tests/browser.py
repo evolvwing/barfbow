@@ -1,0 +1,156 @@
+"""Run against a local Shiny server or a served ShinyLive export."""
+
+import csv
+import io
+import os
+from pathlib import Path
+import re
+import sys
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import sync_playwright, expect
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import app
+
+
+def open_app(page, url):
+    page.goto(url)
+    frame = page.frame_locator("iframe").first if page.locator("#studio").count() == 0 else page
+    expect(frame.locator("#studio[data-ready]")).to_be_visible(timeout=120000)
+    return frame.locator
+
+
+def download(page, find, kind):
+    with page.expect_download(timeout=90000) as event:
+        find("#download_" + kind).click()
+    return event.value.path().read_bytes()
+
+
+def edit(find, selector, change):
+    revision = find("#studio").get_attribute("data-ready")
+    change(find(selector))
+    expect(find("#studio")).not_to_have_attribute("data-ready", revision, timeout=30000)
+
+
+def choose(find, key):
+    edit(find, "#preset", lambda node: node.select_option(key))
+
+
+def number(find, key, value):
+    def enter(node):
+        node.fill(str(value))
+        node.press("Enter")
+    edit(find, "#" + key + "_num", enter)
+
+
+def check_palette(page, find, settings):
+    state = app.build(settings)
+    expect(find("#slug")).to_have_text(state.palette_name)
+    for key, value in settings.items():
+        if isinstance(value, bool):
+            expect(find("#" + key)).to_be_checked(checked=value)
+        elif isinstance(value, str):
+            expect(find("#" + key)).to_have_value(value)
+        else:
+            assert float(find("#" + key + "_num").input_value()) == value, key
+    colors = [row[0] for row in state.rows]
+    for track in find(".track canvas").all():
+        ends = track.evaluate("""c => [0,c.width-1].map(x=>'#'+Array.from(
+          c.getContext('2d').getImageData(x,0,1,1).data.slice(0,3),
+          b=>b.toString(16).padStart(2,'0')).join('').toUpperCase())""")
+        label = track.locator("..").get_attribute("aria-label")
+        expected = app.inspection.inspect_rows(state.rows)["strips"][label]
+        assert ends == [expected[0], expected[-1]], (label, ends)
+    rows = csv.DictReader(io.StringIO(download(page, find, "csv").decode()))
+    assert [r["Hex"] for r in rows] == colors
+    assert download(page, find, "r").decode() == app.r_palette_script(state.rows, state.palette_name)
+
+
+def test_layout(browser, url, width):
+    phone = width < 800
+    page = browser.new_page(viewport={"width": width, "height": 844}, has_touch=phone)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    find = open_app(page, url)
+    for key, preset in app.README_PRESETS.items():
+        if key != "default":
+            choose(find, key)
+        settings = app.DEFAULTS | preset
+        del settings["label"]
+        check_palette(page, find, settings)
+        find("#generate_link").click()
+        shared = find("#fallback").input_value()
+        assert urlsplit(shared).path == urlsplit(url).path
+        assert app.resolve(urlsplit(shared).query) == settings
+        find = open_app(page, shared)
+        check_palette(page, find, settings)
+        assert find("#studio").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        print(width, key, "URL, controls, endpoints, CSV and R", flush=True)
+        if key == "sequential":
+            assert find("#rows tr").count() == 0
+            strip = find("#original .track")
+            if phone:
+                strip.tap(position={"x": 20, "y": 16})
+                assert int(find("#index").input_value()) > 1
+            strip.press("End")
+            expect(find("#hex")).to_have_text("Copy #E9CF05")
+            strip.press("ArrowLeft")
+            expect(find("#index")).to_have_value("999")
+            find("#table summary").click()
+            expect(find("#rows tr")).to_have_count(1000)
+            if phone:
+                assert find("#live").bounding_box()["y"] < 10
+            find("#advanced summary").click()
+            number(find, "h1", 281)
+            expect(find("#table")).to_have_attribute("open","")
+            expect(find("#rows tr[aria-selected=true] td").first).to_have_text("999")
+            expect(find("#discs circle.selected").first).to_have_attribute("data-index","998")
+            for mode,count in [("H",1),("k",84)]:
+                edit(find, "#c_mode", lambda node: node.select_option(mode))
+                expect(find("#block option")).to_have_count(count)
+            number(find,"c_interval",100)
+            expect(find("#block option")).to_have_count(10)
+    choose(find,"default")
+    find("#advanced summary").click()
+    edit(find,"#divergent",lambda node: node.check())
+    number(find,"delta_c",-60)
+    expect(find("#slug")).to_have_text("sana_calda")
+    find("#generate_link").click()
+    shared = find("#fallback").input_value()
+    assert parse_qs(urlsplit(shared).query)["delta_c"] == ["-60"]
+    find = open_app(page, shared)
+    check_palette(page,find,app.resolve(urlsplit(shared).query))
+    find("#original .track").press("End")
+    expect(find("#hex")).to_have_text("Copy #1F2A56")
+    choose(find,"categorical")
+    original = find("#slug").inner_text()
+    find("#save").click()
+    find("#pair-Protanopia").click()
+    expect(find("#original .marker")).to_have_count(2)
+    edit(find,"#optimize",lambda node: node.click())
+    expect(find("#result")).to_contain_text("Applied")
+    expect(find("#compare canvas")).to_have_count(2)
+    edit(find,"#undo",lambda node: node.click())
+    expect(find("#slug")).to_have_text(original)
+    edit(find,"#redo",lambda node: node.click())
+    expect(find("#slug")).not_to_have_text(original)
+    edit(find,"#load",lambda node: node.click())
+    expect(find("#slug")).to_have_text(original)
+    find("#plots summary").click()
+    expect(find("#examples canvas")).to_have_count(4)
+    for fmt, prefix in [("ase", b"ASEF"), ("svg", b"<svg"), ("py", original.encode()), ("css", b":root")]:
+        assert download(page, find, fmt).startswith(prefix)
+    if not phone:
+        assert download(page, find, "png").startswith(b"\x89PNG")
+    assert not errors, errors
+    print(width, "interaction and exports passed", flush=True)
+    page.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+        for size in (1440, 390):
+            test_layout(browser, sys.argv[1], size)
+        browser.close()

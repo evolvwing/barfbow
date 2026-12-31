@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import json
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +16,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 APP_FILES = (
     Path("app.py"),
+    Path("inspection.py"),
+    Path("exports.py"),
+    Path("studio.html"),
+    Path("studio.css"),
+    Path("studio.js"),
+    Path("examples.js"),
     Path("barfbow.py"),
     Path("color_names_meodai.csv"),
     Path("requirements.txt"),
@@ -33,6 +42,50 @@ def parse_args() -> argparse.Namespace:
         help="empty or nonexistent output directory (default: _site)",
     )
     return parser.parse_args()
+
+
+def verify_bundle(output: Path) -> None:
+    """Reject missing files and unintentional additions, including private inputs."""
+    bundle = json.loads((output / "app.json").read_text(encoding="utf-8"))
+    expected = {p.as_posix() for p in APP_FILES}
+    if {f["name"] for f in bundle} != expected or len(bundle) != len(expected):
+        raise RuntimeError("Unexpected ShinyLive file list")
+    for item in bundle:
+        raw = item["content"]
+        payload = base64.b64decode(raw) if item["type"] == "binary" else raw.encode()
+        if payload != (ROOT / item["name"]).read_bytes():
+            raise RuntimeError(f"Export changed {item['name']}")
+
+
+def startup_preview(output: Path) -> None:
+    """Show the default strip while the client loads Python and dependencies."""
+    sys.path.insert(0, str(ROOT))
+    from app import DEFAULTS, build
+
+    colors = [row[0] for row in build(DEFAULTS).rows]
+    gradient = ",".join(colors)
+    # Outside the React mount. Never obscure load failures or intercept clicks.
+    banner = f"""
+    <div id="loading-palette" role="status"
+      style="position:fixed;inset:5% 8% auto;pointer-events:none;text-align:center;
+             font:16px system-ui;color:#173c38;background:white;padding:14px;border-radius:10px">
+      <strong>Barfbow</strong> · Loading the studio… Default palette
+      <div style="height:34px;margin-top:10px;background:linear-gradient(90deg,{gradient})"></div>
+    </div>
+    <script>
+      const banner = document.getElementById("loading-palette");
+      const check = setInterval(() => {{
+        if (document.querySelector("iframe")?.contentDocument?.querySelector("#studio")) {{
+          clearInterval(check);
+          banner.remove();
+        }}
+      }}, 200);
+      setTimeout(() => {{ clearInterval(check); banner.remove(); }}, 60000);
+    </script>
+    """
+    page = output / "index.html"
+    html = page.read_text(encoding="utf-8").replace("<title>Shiny App</title>", "<title>Barfbow</title>")
+    page.write_text(html.replace("</body>", banner + "</body>"), encoding="utf-8")
 
 
 def main() -> None:
@@ -56,6 +109,9 @@ def main() -> None:
             ["shinylive", "export", str(app_dir), str(output)],
             check=True,
         )
+
+    verify_bundle(output)
+    startup_preview(output)
 
 
 if __name__ == "__main__":
