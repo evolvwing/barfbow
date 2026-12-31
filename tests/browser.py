@@ -4,7 +4,6 @@ import csv
 import io
 import os
 from pathlib import Path
-import re
 import sys
 from urllib.parse import parse_qs, urlsplit
 
@@ -55,12 +54,14 @@ def check_palette(page, find, settings):
         else:
             assert float(find("#" + key + "_num").input_value()) == value, key
     colors = [row[0] for row in state.rows]
+    strips = app.inspection.inspect_rows(state.rows)["strips"]
+    expect(find(".track canvas")).to_have_count(5)
     for track in find(".track canvas").all():
         ends = track.evaluate("""c => [0,c.width-1].map(x=>'#'+Array.from(
           c.getContext('2d').getImageData(x,0,1,1).data.slice(0,3),
           b=>b.toString(16).padStart(2,'0')).join('').toUpperCase())""")
         label = track.locator("..").get_attribute("aria-label")
-        expected = app.inspection.inspect_rows(state.rows)["strips"][label]
+        expected = strips[label]
         assert ends == [expected[0], expected[-1]], (label, ends)
     rows = csv.DictReader(io.StringIO(download(page, find, "csv").decode()))
     assert [r["Hex"] for r in rows] == colors
@@ -72,6 +73,8 @@ def test_layout(browser, url, width):
     page = browser.new_page(viewport={"width": width, "height": 844}, has_touch=phone)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
+    # Deliberately deny clipboard access to exercise selectable fallbacks.
+    page.add_init_script("Object.defineProperty(navigator,'clipboard',{value:undefined})")
     find = open_app(page, url)
     for key, preset in app.README_PRESETS.items():
         if key != "default":
@@ -80,6 +83,7 @@ def test_layout(browser, url, width):
         del settings["label"]
         check_palette(page, find, settings)
         find("#generate_link").click()
+        expect(find("#fallback")).to_be_visible()
         shared = find("#fallback").input_value()
         assert urlsplit(shared).path == urlsplit(url).path
         assert app.resolve(urlsplit(shared).query) == settings
@@ -111,6 +115,20 @@ def test_layout(browser, url, width):
                 expect(find("#block option")).to_have_count(count)
             number(find,"c_interval",100)
             expect(find("#block option")).to_have_count(10)
+            number(find, "h_orbits", 2.5)
+            edit(find, "#c_mode", lambda node: node.select_option("H"))
+            expect(find("#block option")).to_have_count(3)
+            expect(find("#delta_c_num")).to_be_enabled()
+            expect(find(".wheel-surface")).to_have_count(4, timeout=30000)
+            expect(find("#rows tr").first.locator("td").last).not_to_be_empty(timeout=30000)
+        if key == "divergent_dark":
+            find("#advanced summary").click()
+            edit(find, "#neutral", lambda node: node.check())
+            find("#generate_link").click()
+            neutral = app.resolve(urlsplit(find("#fallback").input_value()).query)
+            assert neutral["neutral"]
+            check_palette(page, find, neutral)
+            find("#advanced summary").click()
     choose(find,"default")
     find("#advanced summary").click()
     edit(find,"#divergent",lambda node: node.check())
@@ -125,6 +143,8 @@ def test_layout(browser, url, width):
     expect(find("#hex")).to_have_text("Copy #1F2A56")
     choose(find,"categorical")
     original = find("#slug").inner_text()
+    find("#vector").click()
+    assert find("#fallback").input_value().startswith('c("#')
     find("#save").click()
     find("#pair-Protanopia").click()
     expect(find("#original .marker")).to_have_count(2)

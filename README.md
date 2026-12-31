@@ -7,7 +7,7 @@
 `barfbow` is an interactive Shiny app for designing OKLCh color
 palettes in real time. It includes color-vision simulations, monochrome rendering,
 named swatches, OKLCh walk wheels, presets, deterministic palette names, shareable
-links, and CSV, PNG, and R downloads.
+links, and palette exports.
 
 **Use the live app:** [https://evolvwing.github.io/barfbow/](https://evolvwing.github.io/barfbow/)
 
@@ -19,21 +19,64 @@ Martin, A. (2026). Barfbow, an interactive Shiny laboratory for designing OKLCh 
 
 ## User guide
 
-Choose the number of colors (`N`), then set how many times the palette should orbit the Hue wheel (`H-orbits`; positive values move clockwise). Colors cycle between two luminance levels (`L1` and `L2`) to add step-to-step contrast. Chroma can also shift in blocks, letting the palette move from vivid to muted colors, or the reverse.
+Choose the number of colors (`N`), then set how many times the palette should orbit the Hue wheel (`H-orbits`; positive values move clockwise). Colors cycle between two lightness levels (`L1` and `L2`) to add step-to-step contrast. Chroma can also shift in blocks, letting the palette move from vivid to muted colors, or the reverse.
 
 ![barfbow palette preview](docs/barfbow_preview.png)
 
-The app provides live controls for every palette parameter, browser-native
-swatches and OKLCh walk wheels, color-vision simulations, nearby color names,
-the full palette table, CSV/PNG downloads, a sourceable R palette with ggplot2
-scale helpers, and shareable parameter links. Each palette gets a deterministic,
-Romance-inspired name used in the preview, shared URL, PNG, R object, and download
-filenames. Numeric CLI parameters are
-sliders; `C-mode`, halving, and divergent behavior use compact mode controls.
-The preset menu loads the default, categorical, sequential, and divergent
-examples documented below, with the sequential example adapted to the app's
-1,000-color limit; every value remains editable afterward.
-The downloaded PNG is rendered by the same Matplotlib code as the CLI.
+## Interactive studio (development branch)
+
+Choose **Categorical**, **Sequential**, or either diverging example from the
+preset menu. Set the sample count and open **Advanced controls** to change
+hue, OKLCh lightness or chroma. Type an exact value alongside any slider.
+For example, the categorical preset uses 3.6 turns and both diverging presets
+use 301 samples. The app reads the CLI defaults, including ΔC = −30.
+Chroma clamps separately in each block, so the default sequence is 85, 55,
+25, 0. Half a lightness cycle can still have multiple hue or fixed-size blocks.
+
+- Tap a strip to copy its displayed HEX. With a strip focused, use arrow keys,
+  Home and End to select, then Enter or Space to copy. The sample field reaches
+  every value even when the display has fewer pixels than samples. The pinned
+  strip and Copy R vector always use the original colors.
+- Open **Palette data** for names and exact values. The selection follows edits,
+  clamping to the new last sample when the palette shrinks. Wheel markers use
+  L = 100 at the center and L = 0 at the rim. With more than four blocks, the
+  overview and selected layer stay visible. Use the block menu to switch layers.
+- **Copy link** leaves a selectable URL. It stores the palette parameters.
+  The name is regenerated from the colors. The selected sample, background,
+  undo history and saved comparisons stay out of the link.
+- **Favorite** stores a snapshot locally in this browser. Compare it beside the
+  current palette, restore or remove it. When storage is unavailable snapshots
+  last only for this session. Use Undo and Redo for recent edits.
+- **Try in charts** draws synthetic scatter, line, heatmap and stacked bar
+  examples on the selected background. Export all ordered samples, including
+  duplicates, to CSV, a sourceable R script with ggplot2 helpers, a Python list,
+  CSS properties, SVG or an Adobe Swatch Exchange (ASE) RGB library. In
+  Illustrator use the Swatches panel's Open Swatch Library → Other Library.
+  PNG uses the CLI renderer. Its first download loads Matplotlib.
+
+### Reading the inspector
+
+The nearest pair in each strip minimizes Euclidean distance in OKLab after
+conversion of that strip's **displayed 8-bit sRGB** values. The three
+color-vision simulations use Machado et al. (2009) at severity 1.0.
+Select a pair to mark its columns and view the patches on your background.
+Background affects this visual comparison, not the distance. No distance
+guarantees readability. Check your real mark sizes and add redundant labels
+or shapes when needed.
+
+**Optimize distinguishability** searches nearby hue, lightness, chroma and
+orbit settings, keeping the sample count and progression mode. It applies a
+change only if the smallest pair distance across all five views increases.
+Undo restores the previous palette. Above 256 samples two monochrome values
+must coincide, so the search skips these cases. For continuous scales, inspect
+lightness reversals, flat steps and duplicates instead. The 1,000-sample
+sequential example has 469 unique HEX values. Quantization can introduce small
+reversals even when requested lightness is monotonic.
+
+For a continuous two-sided scale, enable **Neutral midpoint** or add
+`--neutral` to `--divergent`. Chroma tapers from each end to zero. Odd
+counts include gray, even counts straddle it. With two samples both use L2,
+as in the original mode. The option is off by default.
 
 ## Command-line interface
 
@@ -77,8 +120,8 @@ python3 barfbow.py --N 100 --H-orbits 2.5 --h1 90 --L1 30 --L2 85 --L-cycles 3.5
 - `--H-orbits`: number of Hue orbits around the 360 degree Hue wheel. Negative values reverse direction.
 - `--h1`: initial Hue angle in degrees.
 - `--h2`: second Hue angle for divergent palettes. Defaults to `h1 + 180`.
-- `--L1` / `--L2`: OKLCh luminance endpoints, as percentages. Normal palettes clamp these to `0..100`; divergent palettes allow out-of-range values for steeper ramps.
-- `--L-cycles`: number of luminance cycles from `L1` to `L2` and back.
+- `--L1` / `--L2`: OKLCh lightness endpoints, as percentages. Normal palettes clamp these to `0..100`; divergent palettes allow out-of-range values for steeper ramps.
+- `--L-cycles`: number of lightness cycles from `L1` to `L2` and back.
 - `--c1`: initial barfbow chroma percentage, clamped to `0..100`.
 - `--deltaC`: chroma change between blocks. Use a number such as `-30`, or use `none` to halve each new block. In divergent mode, it defaults to `0` if omitted.
 - `--C-mode`: chroma progression mode.
@@ -102,13 +145,13 @@ barfbow C 85  -> OKLCh C 0.272 -> 68% of 0.4
 barfbow C 50  -> OKLCh C 0.160 -> 40% of 0.4
 ```
 
-Some OKLCh colors are outside what regular sRGB screens can display. When that happens, barfbow keeps the requested `L` and Hue, then reduces the rendered chroma just enough to fit inside sRGB. The terminal and CSV `C%` column still show the requested barfbow chroma value.
+Some OKLCh colors are outside what regular sRGB screens can display. When that happens, barfbow keeps the requested `L` and Hue, then reduces the rendered chroma just enough to fit inside sRGB. The terminal and CSV `C%` column show requested chroma. CSV appends `Fitted C%` on the same scale before 8-bit rounding. The default first color requests 85% and fits at about 19.16%.
 
 ## C-mode
 
 `--C-mode` controls when chroma advances from one block to the next:
 
-- `--C-mode L`: shift chroma after each full luminance cycle.
+- `--C-mode L`: shift chroma after each full lightness cycle.
 - `--C-mode H`: shift chroma after each full Hue orbit.
 - `--C-mode k`: shift chroma every `k` colors, for example `--C-mode 12`. Non-integers are rounded down, negative values are made positive, and values below `1` become `1`.
 
@@ -130,7 +173,7 @@ Use `--divergent` when you want a palette that separates into two opposing color
 
 `--divergent` builds a two-sided palette. It keeps `L-cycles` fixed at `1`, uses `h1` for colors `1..ceil(N/2)`, then uses `h2` for the remaining colors. If `--h2` is not provided, it defaults to the opposite Hue: `h1 + 180`.
 
-In divergent mode only, `L1` and `L2` are not clamped to `0..100`. Out-of-range luminance values can be used to make the ramp steeper; final RGB still clips to displayable sRGB.
+In divergent mode only, `L1` and `L2` are not clamped to `0..100`. Out-of-range lightness values can be used to make the ramp steeper; final RGB still clips to displayable sRGB.
 
 Odd values of `N` produce a symmetric divergent palette because there is one shared center color at `L2`. For example, use `--N 201` instead of `--N 200` when you want 100 colors on each side plus one central peak color.
 
@@ -178,6 +221,40 @@ python barfbow.py --divergent --N 301 --h1 260 --h2 30 --L1 50 --L2 98 --save-pn
 <p align="center">
   <img src="docs/barfbow_examples-01.jpg" alt="barfbow sequential palette example" width="100%">
 </p>
+
+## Testing and release preparation
+
+Run these commands from the repository root with Python 3.10 or newer.
+
+```bash
+python -m pip install -r requirements.txt shinylive playwright
+python -m playwright install chromium
+python -m unittest discover -s tests
+shiny run --port 8000 app.py
+```
+
+In another terminal run `python tests/browser.py http://127.0.0.1:8000/`.
+Set `CHROMIUM` to use a specific executable. The browser test exercises
+1440 × 844 and touch-enabled 390 × 844 layouts, restores each preset from
+a fresh URL and compares all CSV and R colors with the engine.
+
+Build a static preview into a new directory, then serve it locally.
+
+```bash
+python scripts/export_shinylive.py _site
+python -m http.server --directory _site --bind 127.0.0.1 8008
+```
+
+The exporter checks the file manifest, both mascots and local plotting wheel.
+The same browser test accepts `http://127.0.0.1:8008/`. Allow time for
+WebAssembly startup on each reload. For a quick check open
+[the divergent regression case](http://127.0.0.1:8008/?n=100&divergent=1&h1=90&h2=270&l1=30&l2=85&c1=85&delta_c=-60).
+Expect `sana_calda`, second chroma 25%, final `#1F2A56`.
+
+Before release, review the branch diff, inspect the exported site under the
+Pages subpath, test on physical phones and import an ASE library in Illustrator.
+Check PNG and R outputs in the intended workflows. Keep version, citation,
+tag, Pages deployment and Zenodo decisions separate from branch testing.
 
 ## Legacy release
 
