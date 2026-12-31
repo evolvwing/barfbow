@@ -36,11 +36,14 @@ Chroma clamps separately in each block, so the default sequence is 85, 55,
 - Tap a strip to copy its displayed HEX. With a strip focused, use arrow keys,
   Home and End to select, then Enter or Space to copy. The sample field reaches
   every value even when the display has fewer pixels than samples. The pinned
-  strip and Copy R vector always use the original colors.
+  strip and Copy R vector always use the original colors. If clipboard access
+  is blocked, select the text in the pinned strip and copy manually.
 - Open **Palette data** for names and exact values. The selection follows edits,
   clamping to the new last sample when the palette shrinks. Wheel markers use
   L = 100 at the center and L = 0 at the rim. With more than four blocks, the
   overview and selected layer stay visible. Use the block menu to switch layers.
+  In the table, use Up and Down to move by one row or Home and End to jump
+  to the first and last samples.
 - **Copy link** leaves a selectable URL. It stores the palette parameters.
   The name is regenerated from the colors. The selected sample, background,
   undo history and saved comparisons stay out of the link.
@@ -59,19 +62,26 @@ Chroma clamps separately in each block, so the default sequence is 85, 55,
 The nearest pair in each strip minimizes Euclidean distance in OKLab after
 conversion of that strip's **displayed 8-bit sRGB** values. The three
 color-vision simulations use Machado et al. (2009) at severity 1.0.
-Select a pair to mark its columns and view the patches on your background.
-Background affects this visual comparison, not the distance. No distance
-guarantees readability. Check your real mark sizes and add redundant labels
+Select a pair to mark its columns, wheel dots and table rows. Use **Line
+width** and **Point diameter** to preview the pair at your figure's mark sizes
+in CSS pixels. Changing the background changes the visual comparison while
+the distance stays fixed. No distance guarantees readability. Add labels
 or shapes when needed.
 
 **Optimize distinguishability** searches nearby hue, lightness, chroma and
 orbit settings, keeping the sample count and progression mode. It applies a
 change only if the smallest pair distance across all five views increases.
-Undo restores the previous palette. Above 256 samples two monochrome values
+The preview shows both strips and the changed parameters. Undo restores the
+previous palette. Above 256 samples two monochrome values
 must coincide, so the search skips these cases. For continuous scales, inspect
 lightness reversals, flat steps and duplicates instead. The 1,000-sample
 sequential example has 469 unique HEX values. Quantization can introduce small
 reversals even when requested lightness is monotonic.
+
+Open **Displayed lightness** to plot the OKLab lightness of the displayed
+colors in sample order. Diamonds flag changes of direction and vertical ticks
+mark equal consecutive values. Select a point on the plot or use arrow keys
+to inspect the corresponding swatch. Diverging ramps have a midpoint guide.
 
 For a continuous two-sided scale, enable **Neutral midpoint** or add
 `--neutral` to `--divergent`. Chroma tapers from each end to zero. Odd
@@ -227,7 +237,7 @@ python barfbow.py --divergent --N 301 --h1 260 --h2 30 --L1 50 --L2 98 --save-pn
 Run these commands from the repository root with Python 3.10 or newer.
 
 ```bash
-python -m pip install -r requirements.txt shinylive playwright
+python -m pip install -r requirements.txt shinylive==0.8.12 playwright
 python -m playwright install chromium
 python -m unittest discover -s tests
 shiny run --port 8000 app.py
@@ -250,6 +260,26 @@ The same browser test accepts `http://127.0.0.1:8008/`. Allow time for
 WebAssembly startup on each reload. For a quick check open
 [the divergent regression case](http://127.0.0.1:8008/?n=100&divergent=1&h1=90&h2=270&l1=30&l2=85&c1=85&delta_c=-60).
 Expect `sana_calda`, second chroma 25%, final `#1F2A56`.
+
+### Portable review ZIP
+
+To reproduce the self-contained preview with the exporter version used by
+the Pages workflow, run the following from the repository root.
+
+```bash
+python scripts/package_preview.py Barfbow-preview.zip
+python3 Barfbow-preview.zip
+```
+
+The first command builds an archive with the same checked ShinyLive assets,
+the local launcher and seven sets of example exports. If you already have the
+ZIP, run only the second command in the download folder. The launcher uses
+only Python's standard library and listens on this computer at
+`http://127.0.0.1:8008/barfbow/`. Leave the terminal open during review and
+press Ctrl+C to stop. Preview links work locally while the server is running.
+To try ASE or R files directly, extract the `examples` folder.
+
+### Release checks
 
 Before release, review the branch diff, inspect the exported site under the
 Pages subpath, test on physical phones and import an ASE library in Illustrator.
