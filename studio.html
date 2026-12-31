@@ -15,10 +15,12 @@
       <span id="nickname"></span>
     </div>
     <div id="coordinates"></div>
+    <div id="copyStatus" role="status"></div>
+    <input id="copyValue" readonly hidden aria-label="Select and copy color data">
   </section>
   <aside>
     <label for="preset">Start with a palette</label>
-    <select id="preset"><option value="">Custom</option></select>
+    <select id="preset"><option value="" disabled>Custom</option></select>
     <div id="basic"></div>
     <details id="advanced"><summary>Advanced controls</summary>
       <label><input type="checkbox" id="divergent"> Diverging · two hues</label>
@@ -35,7 +37,7 @@
       <small id="rules"></small>
     </details>
     <div class="actions"><button id="generate_link">Copy link</button><button id="save">★ Favorite</button></div>
-    <input id="fallback" hidden readonly aria-label="Select and copy">
+    <input id="fallback" hidden readonly aria-label="Shareable palette URL">
     <div id="notice" role="status"></div>
     <div id="files"><b>Export palette</b></div>
     <details id="favorites"><summary>Local favorites</summary>
@@ -47,15 +49,24 @@
   <main>
     <section>
       <h2>Distinguishability</h2>
-      <p>Select a closest pair to compare both columns. Tap a strip to copy its displayed HEX. Use arrow keys or Home and End to inspect.</p>
+      <p>Choose a closest pair to highlight both samples. Tap to copy a color, or use the arrow keys, Home and End to inspect a strip.</p>
       <div id="views"></div>
-      <div class="line"><label>Background <input type="color" value="#ffffff" id="bg"></label><span id="pairLabel"></span></div>
+      <div class="line pair-controls">
+        <label>Background <input type="color" value="#ffffff" id="bg"></label>
+        <label>Line width (px) <input type="number" id="stroke" value="2" min="0.5" max="12" step="0.5"></label>
+        <label>Point diameter (px) <input type="number" id="diameter" value="6" min="1" max="28"></label>
+      </div>
+      <div id="pairLabel"></div>
       <div id="pair"></div>
-      <p>Euclidean OKLab distances use displayed sRGB. Simulations approximate vision and cannot guarantee readability. Check mark size and background.</p>
-      <div id="checks"></div>
+      <div id="pairHex"></div>
+      <p>Distances use displayed sRGB converted to OKLab. Simulations approximate vision and cannot guarantee readability.</p>
       <button id="optimize">Optimize distinguishability</button>
       <div id="result" role="status"></div>
+      <div id="difference" hidden></div>
     </section>
+    <details id="light"><summary>Displayed lightness <span id="checks"></span></summary>
+      <div id="profile"></div>
+    </details>
     <details id="wheels" open><summary>OKLCh wheels</summary>
       <p>White center L = 100 · black rim L = 0 · hue clockwise from top. Choose a block or select a sample to follow its path.</p>
       <select id="block" aria-label="Chroma block"></select>

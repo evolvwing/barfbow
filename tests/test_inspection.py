@@ -32,9 +32,26 @@ class InspectionTests(unittest.TestCase):
         report = inspection.inspect_rows(rows)
         self.assertEqual(report["reversals"], 1)
         self.assertEqual(report["flat_steps"], 1)
+        self.assertEqual(report["reversal_indices"], [3])
+        self.assertEqual(report["flat_indices"], [2])
+        self.assertEqual(report["lightness"], [100 * barfbow.hex_to_oklab(r[0])[0] for r in rows])
         self.assertEqual(report["unique"], 3)
         self.assertEqual(report["pairs"]["Original"], [0, 4, 0.0])
         self.assertEqual(inspection.score(report), 0)
+
+    def test_turns_after_plateaus_and_all_flat(self):
+        colors = ["#000000", "#FFFFFF", "#FFFFFF", "#FFFFFF", "#666666", "#777777"]
+        report = inspection.inspect_rows([(h, 42, 40, 0) for h in colors])
+        self.assertEqual(report["reversal_indices"], [3, 4])
+        self.assertEqual(report["flat_indices"], [2, 3])
+        flat = inspection.inspect_rows([("#000000", i, 0, 0) for i in range(3)])
+        self.assertEqual(flat["flat_indices"], [1, 2])
+        self.assertEqual(flat["reversal_indices"], [])
+
+    def test_search_preserves_fractional_hues_at_wrap(self):
+        settings = dict(n=10, divergent=True, h1=355.75, h2=356.25)
+        rotated = next(inspection.candidates(settings))
+        self.assertEqual((rotated["h1"], rotated["h2"]), (359.75, 0.25))
 
     def test_local_search_improves_categorical_without_mutation(self):
         settings = dict(n=26, divergent=False, h_orbits=3.6, h1=300, h2=120,

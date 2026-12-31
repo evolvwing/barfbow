@@ -46,6 +46,8 @@ def number(find, key, value):
 def check_palette(page, find, settings):
     state = app.build(settings)
     expect(find("#slug")).to_have_text(state.palette_name)
+    expect(find("#ticks span").first).to_have_text("1")
+    expect(find("#ticks span").last).to_have_text(str(settings["n"]))
     for key, value in settings.items():
         if isinstance(value, bool):
             expect(find("#" + key)).to_be_checked(checked=value)
@@ -75,6 +77,8 @@ def test_layout(browser, url, width):
     page.on("pageerror", lambda error: errors.append(str(error)))
     # Deliberately deny clipboard access to exercise selectable fallbacks.
     page.add_init_script("Object.defineProperty(navigator,'clipboard',{value:undefined})")
+    page.add_init_script("""try { if (localStorage.getItem("barfbow.favorites.v1")===null)
+        localStorage.setItem("barfbow.favorites.v1","null"); } catch {}""")
     find = open_app(page, url)
     for key, preset in app.README_PRESETS.items():
         if key != "default":
@@ -99,10 +103,18 @@ def test_layout(browser, url, width):
                 assert int(find("#index").input_value()) > 1
             strip.press("End")
             expect(find("#hex")).to_have_text("Copy #E9CF05")
+            expect(find("#profile svg")).to_be_visible()
+            expect(find("#profile svg")).to_have_attribute("aria-valuenow","1000")
+            strip.press("Enter")
+            expect(find("#copyValue")).to_have_value("#E9CF05")
+            expect(strip).to_be_focused()
             strip.press("ArrowLeft")
             expect(find("#index")).to_have_value("999")
             find("#table summary").click()
             expect(find("#rows tr")).to_have_count(1000)
+            find("#scroll").press("ArrowDown")
+            expect(find("#index")).to_have_value("1000")
+            find("#scroll").press("ArrowUp")
             if phone:
                 assert find("#live").bounding_box()["y"] < 10
             find("#advanced summary").click()
@@ -122,6 +134,11 @@ def test_layout(browser, url, width):
             expect(find(".wheel-surface")).to_have_count(4, timeout=30000)
             expect(find("#rows tr").first.locator("td").last).not_to_be_empty(timeout=30000)
         if key == "divergent_dark":
+            expect(find(".profile-midpoint")).to_be_visible()
+            find("#profile svg").press("Home")
+            find("#profile svg").press("ArrowRight")
+            expect(find("#index")).to_have_value("2")
+            expect(find("#profile svg")).to_be_focused()
             find("#advanced summary").click()
             edit(find, "#neutral", lambda node: node.check())
             find("#generate_link").click()
@@ -144,12 +161,18 @@ def test_layout(browser, url, width):
     choose(find,"categorical")
     original = find("#slug").inner_text()
     find("#vector").click()
-    assert find("#fallback").input_value().startswith('c("#')
+    assert find("#copyValue").input_value().startswith('c("#')
     find("#save").click()
     find("#pair-Protanopia").click()
     expect(find("#original .marker")).to_have_count(2)
+    expect(find("#discs circle.paired-dot").first).to_be_attached()
+    find("#stroke").fill("4")
+    find("#diameter").fill("9")
+    expect(find("#pair .test-line").first).to_have_css("height","4px")
+    expect(find("#pair .test-dots i").first).to_have_css("width","9px")
     edit(find,"#optimize",lambda node: node.click())
     expect(find("#result")).to_contain_text("Applied")
+    expect(find("#difference canvas")).to_have_count(2)
     expect(find("#compare canvas")).to_have_count(2)
     edit(find,"#undo",lambda node: node.click())
     expect(find("#slug")).to_have_text(original)
@@ -163,6 +186,12 @@ def test_layout(browser, url, width):
         assert download(page, find, fmt).startswith(prefix)
     if not phone:
         assert download(page, find, "png").startswith(b"\x89PNG")
+    find = open_app(page, url + "?divergent=1&h1=179.5")
+    expect(find("#h2_num")).to_have_value("359.5")
+    find("#generate_link").click()
+    assert "h2=359.5" in find("#fallback").input_value()
+    find("#favorites summary").click()
+    expect(find("#saved option").first).to_have_text(original)
     assert not errors, errors
     print(width, "interaction and exports passed", flush=True)
     page.close()

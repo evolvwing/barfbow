@@ -267,8 +267,8 @@ def parse_shared_parameters(search: str) -> dict[str, object]:
     numeric_specs = {
         "n": (2, 1000, True),
         "h_orbits": (-8, 8, False),
-        "h1": (0, 359, False),
-        "h2": (0, 359, False),
+        "h1": (0, 360, False),
+        "h2": (0, 360, False),
         "l_cycles": (0.1, 12, False),
         "l1": (0, 100, False),
         "l2": (0, 100, False),
@@ -434,22 +434,6 @@ def r_palette_script(rows: list[tuple[str, float, float, float]], palette_name: 
     )
 
 
-def chroma_block_count(
-    n: int, h_orbits: float, l_cycles: float, c_mode: str, divergent: bool
-) -> int:
-    """Return the number of chroma blocks produced by the current controls."""
-    n = max(2, int(n))
-    if divergent:
-        return 2
-    if c_mode == "H":
-        h_step = float(h_orbits) * (360.0 / n)
-        return max(1, int(abs(h_step) * (n - 1) // 360.0) + 1)
-    if c_mode == "L":
-        half_period = max(1, int(round((n - 1) / (2.0 * max(0.0001, float(l_cycles))))))
-        return max(1, ((n - 1) // (2 * half_period)) + 1)
-    return max(1, ((n - 1) // int(c_mode)) + 1)
-
-
 def make_palette_state(
     *,
     n: int,
@@ -478,15 +462,7 @@ def make_palette_state(
     l_cycles = 1.0 if divergent else max(0.0001, float(l_cycles))
     c1 = max(0.0, min(100.0, float(c1)))
 
-    chroma_blocks = chroma_block_count(n, h_orbits, l_cycles, c_mode, divergent)
-
-    if delta_c is None:
-        c_values = tuple(max(0.0, min(100.0, c1 / (2**index))) for index in range(chroma_blocks))
-    else:
-        c_values = tuple(
-            max(0.0, min(100.0, c1 + index * float(delta_c)))
-            for index in range(chroma_blocks)
-        )
+    c_values = barfbow.chroma_values(n, h_orbits, l_cycles, c_mode, divergent, c1, delta_c)
 
     if divergent:
         split_index = int(ceil(n / 2.0))
@@ -583,7 +559,7 @@ app_ui = ui.page_fluid(
            id="downloads"),
     ui.tags.script(ui.HTML(
         "const presets = " + json.dumps(README_PRESETS) + ";\n"
-        + asset("examples.js") + "\n" + asset("studio.js")
+        + asset("examples.js") + "\n" + asset("profile.js") + "\n" + asset("studio.js")
     )),
     title="Barfbow · OKLCh palette studio",
 )

@@ -61,16 +61,28 @@ def inspect_rows(rows):
     views = zip(*(_simulations(row[0]) for row in rows))
     strips = dict(zip(VIEWS, map(list, views)))
     original = strips["Original"]
-    lightness = [_lab(color)[0] for color in original]
-    # Flat steps are counted separately, so a plateau cannot hide a turn.
-    steps = [b - a for a, b in zip(lightness, lightness[1:])]
-    moving = [step for step in steps if step]
+    lightness = [100 * _lab(color)[0] for color in original]
+    # Mark the last point of a plateau if the next nonzero step changes
+    # direction. Mark each flat step at its second point, including duplicates.
+    turns, flats = [], []
+    previous = 0
+    for i, (left, right) in enumerate(zip(lightness, lightness[1:])):
+        step = right - left
+        if not step:
+            flats.append(i + 1)
+            continue
+        if previous * step < 0:
+            turns.append(i)
+        previous = step
     return {
         "strips": strips,
         "pairs": {label: closest_pair(colors) for label, colors in strips.items()},
         "unique": len(set(original)),
-        "reversals": sum(a * b < 0 for a, b in zip(moving, moving[1:])),
-        "flat_steps": len(steps) - len(moving),
+        "lightness": lightness,
+        "reversals": len(turns),
+        "flat_steps": len(flats),
+        "reversal_indices": turns,
+        "flat_indices": flats,
     }
 
 
@@ -84,9 +96,10 @@ def candidates(settings):
     # More samples than gray levels always tie in the monochrome view.
     if settings["n"] > 256:
         return
+
     def rotate(change):
         keys = ("h1", "h2") if settings["divergent"] else ("h1",)
-        return {key: min(359, (settings[key] + change) % 360) for key in keys}
+        return {key: (settings[key] + change) % 360 for key in keys}
 
     for sign in (1, -1):
         for amount in (4, 10):

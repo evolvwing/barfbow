@@ -22,6 +22,7 @@ APP_FILES = (
     Path("studio.css"),
     Path("studio.js"),
     Path("examples.js"),
+    Path("profile.js"),
     Path("barfbow.py"),
     Path("color_names_meodai.csv"),
     Path("requirements.txt"),

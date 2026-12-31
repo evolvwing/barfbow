@@ -53,3 +53,25 @@ class RoundTripTests(unittest.TestCase):
             index = barfbow.default_color_name_index()
             expected = barfbow.closest_color_name("#1F2A56", barfbow.named_color_palette())
             self.assertEqual(index.closest_name("#1F2A56"), expected)
+
+    def test_fractional_opposite_hue_survives_link(self):
+        s = app.resolve("?divergent=true&h1=179.5")
+        self.assertEqual(s["h2"], 359.5)
+        self.assertEqual(app.resolve(urlencode(s)), s)
+        self.assertEqual(app.build(s), app.build(app.resolve(urlencode(s))))
+
+    def test_whole_hue_turn_boundaries(self):
+        for n, turns, starts in ((125, 2.5, [0, 50, 100]), (125, -2.5, [0, 50, 100]),
+                                 (30, 1.2, [0, 25]), (125, 2.4999999, [0, 51, 101])):
+            with self.subTest(n=n, turns=turns):
+                state = app.build(app.resolve(f"?n={n}&h_orbits={turns}&c_mode=H&l_cycles=0.5"))
+                self.assertEqual([a for _, _, a, _ in state.chroma_ranges], starts)
+                for i, start in enumerate(starts):
+                    self.assertEqual(state.rows[start][2], 85 - 30 * i)
+                    if start:
+                        self.assertEqual(state.rows[start - 1][2], 85 - 30 * (i - 1))
+
+    def test_halving_many_blocks_in_cli(self):
+        values = barfbow.chroma_values(1500, 1, 2, "1", False, 85, None)
+        self.assertEqual(len(values), 1500)
+        self.assertEqual(values[-1], 0)

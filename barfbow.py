@@ -19,7 +19,7 @@ import argparse
 from importlib import import_module
 import csv
 import sys
-from math import ceil, cos, radians, sin
+from math import ceil, cos, radians, sin, ulp
 from pathlib import Path
 
 
@@ -377,14 +377,35 @@ def build_divergent_palette(N: int, h1: float, h2: float, L1: float, L2: float,
         chroma_ranges.append(("c2", c2, split_index, N - 1))
     return H, half_period, chroma_ranges, rows
 
-def chroma_at_index(index: int, N: int, h_step: float, full_period: int, C_values: Tuple[float, ...], C_mode: str) -> float:
-    if C_mode == "H":
-        block_index = min(int(abs(h_step * index) // 360.0), len(C_values) - 1)
-    elif C_mode == "L":
-        block_index = min(index // full_period, len(C_values) - 1)
+def chroma_block(index: int, h_step: float, full_period: int, mode: str) -> int:
+    """Zero-based block shared by generation, layer ranges and both front ends."""
+    if mode == "H":
+        turns = abs(h_step * index) / 360.0
+        # An integral turn can fall a few ulps short after division and
+        # multiplication, e.g. 2.5 turns across 125 samples at index 50.
+        nearest = round(turns)
+        return nearest if abs(turns - nearest) <= 4 * ulp(turns) else int(turns)
+    return index // (full_period if mode == "L" else int(mode))
+
+
+def chroma_values(n: int, h_orbits: float, l_cycles: float, mode: str,
+                  divergent: bool, c1: float, delta: float | None) -> Tuple[float, ...]:
+    """Resolve the requested progression, clamping each resulting block."""
+    if divergent:
+        count = 2
     else:
-        block_index = min(index // int(C_mode), len(C_values) - 1)
-    return C_values[block_index]
+        period = 2 * max(1, round((n - 1) / (2 * l_cycles)))
+        count = 1 + chroma_block(n - 1, h_orbits * (360.0 / n), period, mode)
+    if delta is None:
+        # Multiplication by a negative power also works past 1,024 blocks.
+        return tuple(c1 * 0.5**i for i in range(count))
+    return tuple(max(0.0, min(100.0, c1 + i * delta)) for i in range(count))
+
+
+def chroma_at_index(index: int, N: int, h_step: float, full_period: int, C_values: Tuple[float, ...], C_mode: str) -> float:
+    block = chroma_block(index, h_step, full_period, C_mode)
+    return C_values[min(block, len(C_values) - 1)]
+
 
 def chroma_plan(N: int, h_step: float, full_period: int, C_values: Tuple[float, ...], C_mode: str) -> List[Tuple[str, float, int, int]]:
     ranges = []
@@ -393,12 +414,7 @@ def chroma_plan(N: int, h_step: float, full_period: int, C_values: Tuple[float, 
     start = 0
     previous_block_index = -1
     for index in range(N):
-        if C_mode == "H":
-            block_index = min(int(abs(h_step * index) // 360.0), len(C_values) - 1)
-        elif C_mode == "L":
-            block_index = min(index // full_period, len(C_values) - 1)
-        else:
-            block_index = min(index // int(C_mode), len(C_values) - 1)
+        block_index = min(chroma_block(index, h_step, full_period, C_mode), len(C_values) - 1)
         if block_index != previous_block_index:
             if index > 0:
                 ranges.append((current_name, current_chroma, start, index - 1))
@@ -795,24 +811,9 @@ def main():
         L1 = max(0.0, min(100.0, float(args.L1)))
         L2 = max(0.0, min(100.0, float(args.L2)))
     L_cycles = 1.0 if args.divergent else max(0.0001, float(args.L_cycles))
-    H = max(1, int(round((N - 1) / (2.0 * L_cycles))))
-    full_period = 2 * H
-    if args.divergent:
-        chroma_blocks = 2
-    elif args.C_mode == "H":
-        h_step_for_blocks = H_orbits * (360.0 / N)
-        chroma_blocks = max(1, int(abs(h_step_for_blocks) * (N - 1) // 360.0) + 1)
-    elif args.C_mode == "L":
-        chroma_blocks = max(1, ((N - 1) // full_period) + 1)
-    else:
-        chroma_blocks = max(1, ((N - 1) // int(args.C_mode)) + 1)
     c1 = max(0.0, min(100.0, float(args.c1)))
     deltaC = 0.0 if args.divergent and not option_was_supplied("--deltaC") else args.deltaC
-    if deltaC is None:
-        C_values = tuple(max(0.0, min(100.0, c1 / (2 ** index))) for index in range(chroma_blocks))
-    else:
-        deltaC = float(deltaC)
-        C_values = tuple(max(0.0, min(100.0, c1 + index * deltaC)) for index in range(chroma_blocks))
+    C_values = chroma_values(N, H_orbits, L_cycles, args.C_mode, args.divergent, c1, deltaC)
 
     if args.divergent:
         split_index = int(ceil(N / 2.0))
