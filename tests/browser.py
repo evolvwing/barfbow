@@ -65,42 +65,48 @@ def check_canvas(page, find, selector):
         return c.tabIndex >= 0 && r.left >= -1 && r.right <= innerWidth + 1 &&
             r.width > 60 && r.height > 60 && c.width && c.height;
     }"""), (selector, page.viewport_size)
-    if page.viewport_size["width"] >= 1024:
+    if page.viewport_size["height"] >= 450:
         expect(view).to_be_in_viewport(ratio=0.999)
         assert view.evaluate("""node => {
             const r = node.getBoundingClientRect();
             return node === document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
         }"""), (selector, page.viewport_size)
+    return view.bounding_box()
 
 
 def check_projections(page, find):
-    expect(find("#cylinders figure canvas")).to_have_count(3)
+    """All five aligned strips precede a single row of three live projections."""
+    expect(find("#cylinders figure canvas:visible")).to_have_count(3)
+    expect(find("#cylinders button:not(#resetView)")).to_have_count(0)
+    expect(find("#projections figcaption:visible")).to_have_text(["Isometric", "Top", "Lateral"])
     expect(find("#wheels, #readout")).to_have_count(0)
     expect(find("#table #index")).to_be_hidden()
     expect(find("#files #vector")).to_be_attached()
     expect(find("#advanced")).to_have_js_property("open", True)
     expect(find("#h1_num")).to_be_visible()
-    if page.viewport_size["width"] < 620:
-        expect(find("#cameraTabs")).to_be_visible()
-        expect(find("#cylinders canvas:visible")).to_have_count(1)
-        check_canvas(page, find, "#iso")
-    else:
-        for selector in VIEWS:
-            check_canvas(page, find, selector)
-        assert len({float(find(view).get_attribute("data-tilt")) for view in VIEWS}) == 3
+
+    tracks = find(".track")
+    expect(tracks).to_have_count(5)
+    assert tracks.evaluate_all("nodes => nodes.map(n => n.getAttribute('aria-label'))") == list(app.inspection.VIEWS)
+    boxes = [track.bounding_box() for track in tracks.all()]
+    assert boxes[0]["height"] > 36, boxes[0]
+    for above, below in zip(boxes, boxes[1:]):
+        assert all(abs(below[k] - boxes[0][k]) < 1 for k in ("x", "width")), boxes
+        assert -1 <= below["y"] - above["y"] - above["height"] <= 6, boxes
+        if page.viewport_size["width"] >= 1024 and page.viewport_size["height"] >= 640:
+            assert below["height"] > 30, below
+    panel = find("#projections").bounding_box()
+    assert -1 <= panel["y"] - boxes[-1]["y"] - boxes[-1]["height"] <= 36, (panel, boxes)
+
+    plots = [check_canvas(page, find, selector) for selector in VIEWS]
+    for left, right in zip(plots, plots[1:]):
+        assert left["x"] + left["width"] <= right["x"] + 1, plots
+        assert abs(left["y"] - right["y"]) < 1, plots
+    assert len({float(find(view).get_attribute("data-tilt")) for view in VIEWS}) == 3
 
 
 def check_rotation(page, find, n):
     """Exercise pointer capture, painting, linked sample keys and camera reset."""
-    def activate(selector):
-        if page.viewport_size["width"] < 620:
-            find(f'#cameraTabs [data-camera="{selector[1:]}"]').tap()
-            expect(find("#cylinders canvas:visible")).to_have_count(1)
-            check_canvas(page, find, selector)
-
-    if page.viewport_size["width"] < 620:
-        for selector in ("#topView", "#lateral", "#iso"):
-            activate(selector)
     before = {s: (find(s).get_attribute("data-yaw"), find(s).get_attribute("data-tilt"))
               for s in VIEWS}
     assert len({float(tilt) for yaw, tilt in before.values()}) == 3
@@ -122,8 +128,8 @@ def check_rotation(page, find, n):
     assert iso.evaluate("c => c.toDataURL()") != image
     check_selection(find, initial_index)
     for selector in VIEWS[1:]:
-        activate(selector)
         view = find(selector)
+        expect(view).to_have_attribute("data-yaw", iso.get_attribute("data-yaw"))
         yaw = view.get_attribute("data-yaw")
         view.press("ArrowRight")
         expect(view).not_to_have_attribute("data-yaw", yaw)
@@ -132,21 +138,19 @@ def check_rotation(page, find, n):
     check_selection(find, n - 1)
     find("#lateral").press("Shift+ArrowLeft")
     check_selection(find, n - 2)
-    activate("#topView")
     find("#topView").press("Home")
     check_selection(find, 0)
-    activate("#iso")
     find("#resetView").click()
     for selector, (yaw, tilt) in before.items():
         expect(find(selector)).to_have_attribute("data-yaw", yaw)
         expect(find(selector)).to_have_attribute("data-tilt", tilt)
 
 
-def check_pick(find, settings, phone):
+def check_pick(find, settings, phone, selector="#iso"):
     """Click the second colored dot on a two-sample diverging palette."""
     check_selection(find, 0)
     color = app.build(settings).rows[1][0]
-    view = find("#iso")
+    view = find(selector)
     # Locate the swatch by its rendered color, independent of projection scale,
     # canvas backing resolution, label positions and the initial camera angle.
     point = view.evaluate("""(c, rgb) => {
@@ -162,7 +166,7 @@ def check_pick(find, settings, phone):
         }
         return n && {x:x/n*c.clientWidth/w, y:y/n*c.clientHeight/h};
     }""", int(color[1:], 16))
-    assert point, (color, settings)
+    assert point, (selector, color, settings)
     if phone:
         view.tap(position=point)
     else:
@@ -184,17 +188,9 @@ def check_first_view(page, find, settings):
     assert find("#studio").evaluate("""e => window.scrollY === 0 &&
         document.documentElement.scrollWidth <= window.innerWidth + 1 &&
         e.scrollWidth <= e.clientWidth + 1"""), page.viewport_size
-    strip = find("#original .track").bounding_box()
-    assert strip["height"] > 36, strip
     assert not find("#distances").evaluate("node => node.open")
     for label in app.inspection.VIEWS:
         assert find("#pair-" + label).inner_text().strip() == label
-    if page.viewport_size["width"] >= 1024:
-        expect(find("#views .track")).to_have_count(4)
-        for track in find("#views .track").all():
-            box = track.bounding_box()
-            assert box["height"] > 30, box
-            assert all(abs(box[k] - strip[k]) < 1 for k in ("x", "width")), (box, strip)
 
     # Rotated labels have overlapping axis-aligned bounding boxes. Distances
     # perpendicular to their baselines measure the actual space between lines.
@@ -443,7 +439,15 @@ def test_layout(browser, url, width):
     query = "?divergent=1&h1=179.5&n=2"
     find = open_app(page, url + query)
     expect(find("#h2_num")).to_have_value("359.5")
-    check_pick(find, app.resolve(query), phone)
+    if phone:
+        # Exercise both short-screen layouts and narrow touch targets without
+        # cold-starting the ShinyLive runtime for each viewport.
+        for w, h in ((1024, 500), (801, 450), (790, 640), (740, 360), (320, 640)):
+            page.set_viewport_size({"width": w, "height": h})
+            check_projections(page, find)
+    for selector in VIEWS:
+        find(selector).press("Home")
+        check_pick(find, app.resolve(query), phone, selector)
     find("#generate_link").click()
     assert "h2=359.5" in find("#fallback").input_value()
     find("#favorites summary").click()

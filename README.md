@@ -45,8 +45,10 @@ Chroma clamps separately in each block, so the default sequence is 85, 55,
 - Drag any cylinder horizontally to rotate all three views together. Drag
   vertically on **Isometric** to tilt it. **Top** shows hue by angle and
   requested chroma by radius. **Lateral** shows lightness from 0 to 100.
-  On phones, choose a view with the buttons above the model. The curved
-  arrow restores the starting angles without changing your palette.
+  All three views sit side by side below the simulations, even on phones.
+  On narrow screens the angles above and below the Top view show the hues
+  at twelve and six o'clock as you rotate. The curved arrow restores the
+  starting angles without changing your palette.
 - Hover over a projected color to inspect it. Tap to select and copy its
   HEX. For samples that project onto the same point, tap again to cycle
   through them. Use the arrow keys to rotate, Shift with Left or Right to

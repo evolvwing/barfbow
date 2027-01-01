@@ -6,7 +6,6 @@ function createCylinders(root, pick, select, nameFor) {
   const home = {yaw:pi / 4, tilt:Math.asin(1 / Math.sqrt(3))};
   const clamp = (x,a,b) => Math.min(b, Math.max(a,x));
   const tips = root.querySelector("#hoverSample");
-  const tabs = root.querySelectorAll("[data-camera]");
   const views = Array.from(root.querySelectorAll("canvas"), canvas => ({
     canvas, ctx:canvas.getContext("2d"), points:[], order:[], radius:0
   }));
@@ -72,14 +71,18 @@ function createCylinders(root, pick, select, nameFor) {
     const {canvas,ctx,w,h,points,order} = v;
     const top = canvas.id === "topView", side = canvas.id === "lateral";
     const sin = Math.sin(angle), cos = top ? 0 : Math.cos(angle);
-    const font = w < 245 ? 11 : 12;
+    const compact = w < 190;
+    const font = compact || w >= 245 ? 12 : 11;
     ctx.font = font+"px system-ui";
     // Give each scale its own projection. The iso view stays free of text,
     // even when its top and bottom rims nearly coincide during a rotation.
-    const left = side ? Math.ceil(ctx.measureText("L 100").width)+16 : 0;
-    const margin = top ? Math.ceil(ctx.measureText("270°").width)+18 : 13;
+    // Narrow canvases put scale endpoints above and below the drawing so the
+    // full column width stays available for the ribbon and its hit targets.
+    const left = side && !compact ? Math.ceil(ctx.measureText("L 100").width)+16 : 0;
+    const margin = compact ? 11 : top ? Math.ceil(ctx.measureText("270°").width)+18 : 13;
+    const inset = compact && (top || side) ? 28 : top ? font+23 : margin;
     const cx = (w+left)/2, mid = h/2;
-    const r = Math.max(1, Math.min((w-left)/2-margin, (mid-(top ? font+23 : 13))/(sin+cos)));
+    const r = Math.max(1, Math.min((w-left)/2-margin, (mid-inset)/(sin+cos)));
     const width = clamp(r*(model.length>220 ? .068 : .123),4,15);
     v.radius = width/2;
     ctx.clearRect(0,0,w,h);
@@ -116,7 +119,12 @@ function createCylinders(root, pick, select, nameFor) {
         for (let L=0;L<=100;L+=25) {
           const y = lower - 2*r*L/100;
           line(cx-r-4,y,cx+r,y,L%100 ? grid : guide);
-          ctx.fillText(L===100 ? "L 100" : String(L),cx-r-16,y);
+          if (!compact) ctx.fillText(L===100 ? "L 100" : String(L),cx-r-16,y);
+        }
+        if (compact) {
+          ctx.textAlign = "center";
+          ctx.fillText("L 100",cx,upper-18);
+          ctx.fillText("0",cx,lower+18);
         }
       } else {
         ring(-1,1,guide,"#a0beba0a");
@@ -135,7 +143,14 @@ function createCylinders(root, pick, select, nameFor) {
         for (const hue of [0,90,180,270]) {
           const x = Math.sin(yaw+hue*rad), y = -Math.cos(yaw+hue*rad);
           line(cx,mid,cx+x*r,mid+y*r,grid);
-          ctx.fillText(hue+"°",cx+x*(r+margin/2+7),mid+y*(r+font+15));
+          if (!compact) ctx.fillText(hue+"°",cx+x*(r+margin/2+7),mid+y*(r+font+15));
+        }
+        if (compact) {
+          // The bearings at twelve and six o'clock change as the rim rotates.
+          const north = (Math.round(-yaw/rad)%360+360)%360;
+          line(cx,mid-r-5,cx,mid+r+5,grid);
+          ctx.fillText(north+"°",cx,mid-r-18);
+          ctx.fillText((north+180)%360+"°",cx,mid+r+18);
         }
       }
       let x = cx+r*sy, y = upper-r*sin*cy;
@@ -181,7 +196,7 @@ function createCylinders(root, pick, select, nameFor) {
       ctx.lineTo((p.x+b.x)/2,(p.y+b.y)/2);
       stroke("#142f3426",width+1.6);
       stroke(m.hex,width);
-      if (model.length<=120) dot(p,Math.max(.85,width*.083),"white","#18302b50");
+      if (model.length<=Math.min(120,2*r)) dot(p,Math.max(.85,width*.083),"white","#18302b50");
     }
     for (const i of pair) if (i!==selected) {
       dot(points[i],width*.54+3,model[i].hex,"#213632",2);
@@ -303,11 +318,6 @@ function createCylinders(root, pick, select, nameFor) {
       schedule();
     };
   }
-  for (const tab of tabs) tab.onclick=()=>{
-    for (const button of tabs) button.setAttribute("aria-pressed",String(button===tab));
-    for (const v of views) v.canvas.parentNode.classList.toggle("active",tab.dataset.camera===v.canvas.id);
-    clearHover();
-  };
   root.querySelector("#resetView").onclick=()=>{
     clearHover();
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {

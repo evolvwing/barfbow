@@ -1,10 +1,12 @@
 body {background:#f5f5ef;color:#172f31;font:15px/1.4 system-ui,sans-serif}
 #studio {
-  --pad:16px; --gutter:116px;
+  --pad:16px; --gutter:116px; --header:clamp(54px,7.8svh,80px);
   --original:clamp(50px,9svh,110px);
   --simulation:clamp(35px,5.3svh,64px);
   --names:clamp(80px,14svh,142px);
-  --plot:clamp(192px,45svh - 46px,392px);
+  /* Leave space for the common sample axis, view captions and panel padding. */
+  --plot:clamp(144px,100svh - var(--header) - var(--names) - var(--original)
+    - 4 * var(--simulation) - 64px,392px);
   max-width:1400px;margin:auto;padding:0 8px 24px;
   display:grid;column-gap:16px;grid-template-columns:clamp(270px,23vw,308px) minmax(0,1fr);
   grid-template-areas:"head head" "controls names" "controls live" "controls views"
@@ -15,7 +17,7 @@ body {background:#f5f5ef;color:#172f31;font:15px/1.4 system-ui,sans-serif}
 #studio [hidden] {display:none!important}
 header,footer,.line,.actions,.identity {display:flex;align-items:center;gap:10px}
 footer,.line,.actions {flex-wrap:wrap}
-header {grid-area:head;height:clamp(54px,7.8svh,80px);gap:8px}
+header {grid-area:head;height:var(--header);gap:8px}
 header .actions {margin-left:auto}
 header img,footer img {width:86px;height:100%;object-fit:contain}
 footer {grid-area:foot;justify-content:center;height:78px;font-size:14px}
@@ -71,7 +73,7 @@ aside details,#files,aside>.actions {border-top:1px solid #d6dfdc;margin-top:12p
 #live,#views,#cylinders {padding:0 var(--pad);border-radius:0;border-block:none}
 #live {grid-area:live;position:sticky;top:0;z-index:5}
 #views {grid-area:views}
-.band {display:grid;grid-template-columns:var(--gutter) minmax(0,1fr);height:var(--simulation);padding:2px 0}
+.band {display:grid;grid-template-columns:var(--gutter) minmax(0,1fr);height:var(--simulation);padding:1px 0}
 #original {height:var(--original)}
 .band button {
   text-align:left;font-size:13px;line-height:1.25;padding:0 6px;min-height:0;
@@ -90,16 +92,17 @@ aside details,#files,aside>.actions {border-top:1px solid #d6dfdc;margin-top:12p
 /* Keep the strip and cameras together while browsing the analysis tools. */
 #cylinders {grid-area:models;position:sticky;top:var(--original);z-index:4;
   border-bottom:1px solid #d6dfdc;border-radius:0 0 14px 14px;box-shadow:0 6px 10px #21343508}
-#projections {display:grid;grid-template-columns:1.1fr 1fr 1fr;border-top:1px solid #e1ebe8;padding:6px 0 8px}
+#projections {display:grid;grid-template-columns:1.1fr 1fr 1fr;container-type:inline-size;
+  border-top:1px solid #e1ebe8;padding:6px 0 8px}
 #projections figure {margin:0;padding:0 5px}
 #projections figure+figure {border-left:1px solid #e1ebe8}
 #projections figcaption {text-align:center;font-size:14px;font-weight:650;line-height:24px}
-#projections canvas {display:block;width:100%;height:var(--plot);cursor:grab;touch-action:none;border-radius:6px}
+#projections canvas {display:block;width:100%;height:var(--plot);max-height:44cqw;
+  cursor:grab;touch-action:none;border-radius:6px}
 #projections canvas:active {cursor:grabbing}
 #resetView {position:absolute;right:var(--pad);top:24px;min-height:32px;width:32px;padding:6px;
   border-color:transparent;color:#22635c;display:grid;place-items:center}
 #resetView svg {width:17px;height:17px}
-#cameraTabs {display:none}
 .sr-instructions {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .sample-tools {font-size:14px;gap:6px 12px;margin-bottom:8px}
 #index {width:68px;font-variant-numeric:tabular-nums}
@@ -152,7 +155,7 @@ td i {display:inline-block;width:18px;height:18px;vertical-align:middle;margin-r
 @media(max-width:800px){
   .container-fluid {padding:0}
   #studio {--pad:10px;--gutter:90px;
-    --original:clamp(44px,7.5svh,70px);--simulation:clamp(33px,4.9svh,48px);
+    --original:clamp(44px,7.5svh,70px);--simulation:clamp(33px,4.4svh,42px);
     --names:clamp(64px,11.5svh,94px);display:block;padding:0 7px 18px}
   header {font-size:12px;gap:6px}
   header img {width:56px}
@@ -169,7 +172,7 @@ td i {display:inline-block;width:18px;height:18px;vertical-align:middle;margin-r
   #cylinders {position:relative;top:auto;z-index:1}
   #projections figure {padding:0 2px}
   #projections figcaption {font-size:13px}
-  #studio {--plot:clamp(200px,33svh,302px);--pin-height:var(--original)!important}
+  #studio {--pin-height:var(--original)!important}
   input[type=number] {font-size:16px}
   #scroll {font-size:13px}
   #index {width:60px}
@@ -184,40 +187,26 @@ td i {display:inline-block;width:18px;height:18px;vertical-align:middle;margin-r
   .identity {margin-left:0}
   #ticks {font-size:11px;height:18px}
   #checks {font-size:12px}
-  #studio {--plot:clamp(210px,36svh,350px)}
-  #cameraTabs {display:flex;gap:3px;align-items:center;border-radius:9px;padding:3px;
-    margin:4px 42px 0 0;background:#edf3f1}
-  #cameraTabs button {flex:1 0 auto;padding:4px 5px;min-height:32px;background:transparent;
-    font-size:13px;border:none}
-  #cameraTabs [aria-pressed=true] {background:white;box-shadow:0 1px 4px #193f3c24;color:#105853}
-  #resetView {top:23px;width:36px;min-height:36px;border-color:#d6dfdc}
-  #projections {display:block;border:0;padding:3px 0}
-  #projections figure+figure {border-left:0}
-  #projections figcaption,#projections figure:not(.active) {display:none}
+  #projections {padding:4px 0}
+  #projections figure {padding:0}
+  #projections figure:last-child figcaption {padding-right:24px}
+  #resetView {top:19px;right:calc(var(--pad) - 4px)}
 }
 @media(max-width:370px){
   #studio {--pad:7px;--gutter:81px}
   .band button {font-size:10px}
   #slug {font-size:13px}
   #count {font-size:10px}
-  #cameraTabs button {font-size:12px;padding-inline:2px}
+  #projections figcaption {font-size:12px}
 }
 @media(max-height:620px){
-  #studio {--original:44px;--simulation:33px;--names:clamp(64px,100svh - 485px,88px);--plot:clamp(152px,100svh - 378px,232px)}
-  .band {padding:1px 0}
+  #studio {--header:44px;--original:44px;--simulation:33px;--names:clamp(64px,100svh - 485px,88px)}
   .band button {line-height:1.1}
-  header {height:44px}
   #swatchNames button {font-size:10px}
 }
 @media(max-height:549px) {
-  #studio {--names:66px;--plot:clamp(160px,52svh,236px);
-    grid-template-areas:"head head" "controls names" "controls live" "controls models"
-      "controls views" "controls inspect" "controls main" "foot foot"}
-  #views {border-block:1px solid #d6dfdc;border-radius:12px;margin-top:8px}
+  /* Keep all five strips together and fit the entire row from 450px high. */
+  #studio {--names:62px;--original:40px;--simulation:clamp(24px,8svh - 12px,31px)}
   #cylinders {position:relative;top:auto}
   #scroll {min-height:90px}
-}
-@media(max-height:549px) and (max-width:800px) {
-  #studio {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:none;
-    grid-template-areas:"head" "names" "live" "models" "views" "inspect" "controls" "main" "foot"}
 }
