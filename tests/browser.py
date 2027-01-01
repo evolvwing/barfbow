@@ -37,6 +37,7 @@ def edit(find, selector, change):
 
 def choose(find, key):
     edit(find, "#preset", lambda node: node.select_option(key))
+    expect(find("#delta_mode")).to_have_value("add")
 
 
 def number(find, key, value):
@@ -105,6 +106,52 @@ def check_projections(page, find):
     assert len({float(find(view).get_attribute("data-tilt")) for view in VIEWS}) == 3
 
 
+def check_lateral_axis(view):
+    """Measure the actual axis lettering on a rotated frame, including on phones."""
+    yaw = view.get_attribute("data-yaw")
+    finish = view.evaluate_handle("""canvas => {
+        const ctx = canvas.getContext("2d"), paint = ctx.fillText;
+        const labels = [];
+        let frame;
+        ctx.fillText = function (text, x, y, ...args) {
+            if (frame !== canvas.dataset.yaw) {
+                frame = canvas.dataset.yaw;
+                labels.length = 0;
+            }
+            const m = this.measureText(text);
+            labels.push({text, x, y,
+                left:x - m.actualBoundingBoxLeft, right:x + m.actualBoundingBoxRight,
+                top:y - m.actualBoundingBoxAscent, bottom:y + m.actualBoundingBoxDescent});
+            paint.call(this, text, x, y, ...args);
+        };
+        return () => {
+            ctx.fillText = paint;
+            return labels;
+        };
+    }""")
+    try:
+        view.press("ArrowRight")
+        expect(view).not_to_have_attribute("data-yaw", yaw)
+    finally:
+        labels = finish.evaluate("read => read()")
+        finish.dispose()
+    box = view.bounding_box()
+    assert any("chroma" in a["text"].lower() and "%" in a["text"] for a in labels), labels
+    left = next(label for label in labels if label["text"] == "−100")
+    ticks = {a["text"]: a["x"] for a in labels if abs(a["y"] - left["y"]) < 1}
+    span = ticks["+100"] - ticks["−100"]
+    assert span > 0 and abs(ticks["0"] - left["x"] - span/2) < 1, ticks
+    if any(a["text"] in ("−50", "+50") for a in labels):
+        assert abs(ticks["−50"] - left["x"] - span/4) < 1, ticks
+        assert abs(ticks["+50"] - left["x"] - 3*span/4) < 1, ticks
+    for i, a in enumerate(labels):
+        assert 0 <= a["left"] < a["right"] <= box["width"], (a, box)
+        assert 0 <= a["top"] < a["bottom"] <= box["height"], (a, box)
+        for b in labels[:i]:
+            assert (a["right"] <= b["left"] or b["right"] <= a["left"] or
+                    a["bottom"] <= b["top"] or b["bottom"] <= a["top"]), (a, b)
+
+
 def check_rotation(page, find, n):
     """Exercise pointer capture, painting, linked sample keys and camera reset."""
     before = {s: (find(s).get_attribute("data-yaw"), find(s).get_attribute("data-tilt"))
@@ -130,9 +177,12 @@ def check_rotation(page, find, n):
     for selector in VIEWS[1:]:
         view = find(selector)
         expect(view).to_have_attribute("data-yaw", iso.get_attribute("data-yaw"))
-        yaw = view.get_attribute("data-yaw")
-        view.press("ArrowRight")
-        expect(view).not_to_have_attribute("data-yaw", yaw)
+        if selector == "#lateral":
+            check_lateral_axis(view)
+        else:
+            yaw = view.get_attribute("data-yaw")
+            view.press("ArrowRight")
+            expect(view).not_to_have_attribute("data-yaw", yaw)
         expect(view).to_have_attribute("data-tilt", before[selector][1])
     find("#lateral").press("End")
     check_selection(find, n - 1)
@@ -271,6 +321,8 @@ def test_laptop(browser, url, width, height):
         expect(find(view)).to_be_in_viewport(ratio=0.999)
     if width == 1280:
         check_slider_precision(page, find)
+    else:
+        check_chroma_progression(page, find, settings)
     page.close()
     print(width, height, "first view, named swatches and camera controls passed", flush=True)
 
@@ -301,6 +353,22 @@ def check_palette(page, find, settings):
     assert [r["Hex"] for r in rows] == colors
     assert download(page, find, "r").decode() == app.r_palette_script(state.rows, state.palette_name)
     return rows
+
+
+def check_chroma_progression(page, find, settings):
+    """A saved explicit choice survives a link, while a fresh preset resets it."""
+    expect(find("#delta_c_num")).to_be_enabled()
+    edit(find, "#delta_mode", lambda node: node.select_option("halve"))
+    find("#generate_link").click()
+    find = open_app(page, find("#fallback").input_value())
+    expect(find("#delta_c_num")).to_be_disabled()
+    rows = check_palette(page, find, settings | {"delta_mode": "halve"})
+    assert [float(rows[i]["C%"]) for i in (0, 10, 20)] == [80, 40, 20]
+
+    choose(find, "categorical")
+    expect(find("#delta_c_num")).to_be_enabled()
+    rows = check_palette(page, find, settings)
+    assert [float(rows[i]["C%"]) for i in (0, 10, 20)] == [80, 30, 0]
 
 
 def check_chromatic_center(page, find, neutral):

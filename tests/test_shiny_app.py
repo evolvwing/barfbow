@@ -143,7 +143,6 @@ class ShinyPaletteStateTests(unittest.TestCase):
             (categorical["n"], categorical["h_orbits"], categorical["h1"], categorical["l_cycles"]),
             (26, 3.6, 300, 2.4),
         )
-        self.assertEqual(categorical["delta_mode"], "halve")
 
         sequential = README_PRESETS["sequential"]
         self.assertEqual(sequential["label"], "Sequential - Blue-to-Yellow")
@@ -165,6 +164,23 @@ class ShinyPaletteStateTests(unittest.TestCase):
             (divergent_dark["divergent"], divergent_dark["h1"], divergent_dark["h2"], divergent_dark["l1"], divergent_dark["l2"]),
             (True, 260, 30, 90, 10),
         )
+
+    def test_additive_chroma_is_the_default_for_every_preset(self):
+        for key, preset in README_PRESETS.items():
+            with self.subTest(preset=key):
+                settings = resolve("") | preset
+                del settings["label"]
+                self.assertEqual(settings["delta_mode"], "add")
+                blocks = build(settings).chroma_ranges
+                for i, (_, chroma, _, _) in enumerate(blocks):
+                    expected = settings["c1"] + i * settings["delta_c"]
+                    self.assertEqual(chroma, min(100, max(0, expected)))
+
+        settings = resolve("") | README_PRESETS["categorical"]
+        del settings["label"]
+        self.assertEqual([c for _, c, *_ in build(settings).chroma_ranges], [80, 30, 0])
+        halved = build(settings | {"delta_mode": "halve"})
+        self.assertEqual([c for _, c, *_ in halved.chroma_ranges], [80, 40, 20])
 
     def test_r_download(self):
         script = r_palette_script(

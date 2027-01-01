@@ -21,7 +21,7 @@ import exports
 import inspection
 
 
-APP_VERSION_DATE = "v1.1.0 · December 31, 2026"
+APP_VERSION_DATE = "v1.2.0 · January 1, 2027"
 
 
 @dataclass(frozen=True)
@@ -197,7 +197,7 @@ README_PRESETS: dict[str, dict[str, object]] = {
         "l1": 35,
         "l2": 85,
         "c1": 80,
-        "delta_mode": "halve",
+        "delta_mode": "add",
         "delta_c": -50,
         "c_mode": "L",
         "c_interval": 12,

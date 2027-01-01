@@ -20,12 +20,13 @@
         <canvas id="topView" tabindex="0" aria-label="Top OKLCh view" aria-describedby="gestures"></canvas>
       </figure>
       <figure><figcaption>Lateral</figcaption>
-        <canvas id="lateral" tabindex="0" aria-label="Lateral OKLCh view" aria-describedby="gestures"></canvas>
+        <canvas id="lateral" tabindex="0" aria-label="Lateral OKLCh view" aria-describedby="lateralAxes gestures"></canvas>
       </figure>
     </div>
     <button id="resetView" title="Reset rotation" aria-label="Reset rotation">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>
     </button>
+    <span class="sr-instructions" id="lateralAxes">Lightness increases from 0 at the bottom to 100 at the top. Projected chroma runs from −100% on the left through zero at the center to +100% on the right.</span>
     <span class="sr-instructions" id="gestures">Drag or use arrows to rotate. Shift and left or right steps through samples. Home and End select endpoints. Enter copies HEX.</span>
     <div id="hoverSample" hidden></div>
     <div id="copyStatus" role="status"></div>
