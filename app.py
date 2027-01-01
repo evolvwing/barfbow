@@ -10,7 +10,6 @@ import re
 import sys
 import tempfile
 from dataclasses import dataclass
-from functools import lru_cache
 from math import atan2, ceil, cos, degrees, isfinite, radians, sin
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -178,7 +177,8 @@ DEFAULTS = dict(
     n=_cli.N, h_orbits=_cli.H_orbits, h1=_cli.h1, h2=(_cli.h1 + 180) % 360,
     l_cycles=_cli.L_cycles, l1=_cli.L1, l2=_cli.L2, c1=_cli.c1,
     delta_mode="add", delta_c=_cli.deltaC, c_mode=_cli.C_mode,
-    c_interval=12, divergent=_cli.divergent, neutral=False,
+    c_interval=12, divergent=_cli.divergent, neutral=_cli.neutral,
+    chromatic=_cli.chromatic, center_hue=_cli.center_hue, center_chroma=_cli.center_chroma,
 )
 
 README_PRESETS: dict[str, dict[str, object]] = {
@@ -269,6 +269,8 @@ def parse_shared_parameters(search: str) -> dict[str, object]:
         "h_orbits": (-8, 8, False),
         "h1": (0, 360, False),
         "h2": (0, 360, False),
+        "center_hue": (0, 360, False),
+        "center_chroma": (0, 100, False),
         "l_cycles": (0.1, 12, False),
         "l1": (0, 100, False),
         "l2": (0, 100, False),
@@ -300,10 +302,9 @@ def parse_shared_parameters(search: str) -> dict[str, object]:
         values["delta_mode"] = query["delta_mode"][0]
     if query.get("c_mode", [""])[0] in {"L", "H", "k"}:
         values["c_mode"] = query["c_mode"][0]
-    if "divergent" in query:
-        values["divergent"] = query["divergent"][0].lower() in {"1", "true", "yes", "on"}
-    if "neutral" in query:
-        values["neutral"] = query["neutral"][0].lower() in {"1", "true", "yes", "on"}
+    for key in ("divergent", "neutral", "chromatic"):
+        if key in query:
+            values[key] = query[key][0].lower() in {"1", "true", "yes", "on"}
     palette_name = query.get("palette_name", [""])[0]
     if re.fullmatch(r"[a-z][a-z0-9_]{2,63}", palette_name):
         # Informational only: the authoritative name is regenerated from the
@@ -448,6 +449,9 @@ def make_palette_state(
     c_mode: str,
     divergent: bool,
     neutral: bool = False,
+    chromatic: bool = False,
+    center_hue: float = barfbow.DEFAULT_CENTER_HUE,
+    center_chroma: float = barfbow.DEFAULT_CENTER_CHROMA,
 ) -> PaletteState:
     """Normalize app inputs and call the same palette builders as the CLI."""
     n = max(2, int(n))
@@ -466,13 +470,16 @@ def make_palette_state(
 
     if divergent:
         split_index = int(ceil(n / 2.0))
+        center = dict(neutral=neutral, chromatic=chromatic, center_hue=center_hue,
+                      center_chroma=center_chroma)
         _, _, chroma_ranges, rows = barfbow.build_divergent_palette(
-            n, h1, h2, l1, l2, c_values[0], c_values[1], neutral=neutral
+            n, h1, h2, l1, l2, c_values[0], c_values[1], **center
         )
         title = barfbow.divergent_palette_title(
-            n, h1, h2, l1, l2, c_values[0], c_values[1], split_index, neutral=neutral
+            n, h1, h2, l1, l2, c_values[0], c_values[1], split_index, **center
         )
-        mode_label = "Divergent · 2 fixed hue families"
+        mode_label = ("Divergent · chromatic center" if chromatic and n > 2
+                      else "Divergent · 2 fixed hue families")
     else:
         _, _, chroma_ranges, rows = barfbow.build_palette(
             n, h_orbits, h1, l1, l2, l_cycles, c_values, c_mode
@@ -488,44 +495,14 @@ def make_palette_state(
     )
 
 
-WHEEL_RADIAL_STEPS = 36
-
-
-@lru_cache(maxsize=36 * 32)
-def _wheel_gradient(chroma: float, lightness: float) -> str:
-    """Return a hue ring at one true OKLCh lightness and chroma."""
-    stops = []
-    for hue in range(0, 361, 10):
-        color = barfbow.oklch_to_srgb_hex(lightness, chroma, hue)
-        stops.append(f"{color} {hue}deg")
-    return ",".join(stops)
-
-
-def ring_lightness(index):
-    fraction = index / (WHEEL_RADIAL_STEPS - 1)
-    return 100 - fraction * (100 - barfbow.WHEEL_MIN_LIGHTNESS)
-
-
-@lru_cache(maxsize=32)
-def _wheel_surface_html(chroma: float) -> str:
-    """Render the wheel as nested, gamut-fitted OKLCh lightness layers."""
-    rings = []
-    for radial_index in reversed(range(WHEEL_RADIAL_STEPS)):
-        outer_fraction = min(1, (radial_index + 0.5) / (WHEEL_RADIAL_STEPS - 1))
-        lightness = ring_lightness(radial_index)
-        inset = (1.0 - outer_fraction) * 50.0
-        rings.append(
-            '<span class="wheel-ring" '
-            f'style="inset:{inset:.4f}%;--wheel:{_wheel_gradient(chroma, lightness)}"></span>'
-        )
-    return f'<div class="wheel-surface" aria-hidden="true">{"".join(rings)}</div>'
-
-
 def resolve(search):
     """One transaction, including dependent limits and inactive controls."""
     values = parse_shared_parameters(search)
     values.pop("palette_name", None)
     settings = DEFAULTS | values
+    # A hand-edited link may set both options. The explicit color wins.
+    if settings["chromatic"]:
+        settings["neutral"] = False
     if settings["divergent"]:
         settings["l_cycles"] = 1
         if "h2" not in values:
@@ -547,6 +524,34 @@ def build(settings):
     return make_palette_state(**args)
 
 
+def palette_payload(state: PaletteState, settings, revision, change=None):
+    """Share one ordered set of requested coordinates across all client views.
+
+    The last column records fitted chroma for the data table. All projections
+    use the original L, C, h columns and the displayed HEX from the same row.
+    """
+    center_hex = None
+    accents = [barfbow.oklch_to_srgb_hex(62, 85, settings[h]) for h in ("h1", "h2")]
+    if settings["divergent"] and settings.get("chromatic") and settings["n"] > 2:
+        accents.append(barfbow.oklch_to_srgb_hex(62, 85, settings["center_hue"]))
+        # Even sample counts straddle the anchor. Show its actual display
+        # color as well, without inserting an extra sample into the exports.
+        if settings["n"] % 2:
+            center_hex = state.rows[settings["n"] // 2][0]
+        else:
+            center_hex = barfbow.oklch_to_srgb_hex(
+                settings["l2"], settings["center_chroma"], settings["center_hue"] % 360
+            )
+    return {
+        "revision": revision, "settings": settings,
+        "center_hex": center_hex,
+        "name": state.palette_name, "blocks": state.chroma_ranges,
+        "rows": [(*row, round(barfbow.fitted_chroma(row), 6)) for row in state.rows],
+        "change": change, **inspection.inspect_rows(state.rows),
+        "accents": accents,
+    }
+
+
 def asset(filename):
     return Path(__file__).with_name(filename).read_text(encoding="utf-8")
 
@@ -559,7 +564,7 @@ app_ui = ui.page_fluid(
            id="downloads"),
     ui.tags.script(ui.HTML(
         "const presets = " + json.dumps(README_PRESETS) + ";\n"
-        + asset("examples.js") + "\n" + asset("profile.js") + "\n" + asset("studio.js")
+        + "\n;\n".join(map(asset, ("examples.js", "profile.js", "cylinders.js", "studio.js")))
     )),
     title="Barfbow · OKLCh palette studio",
 )
@@ -579,13 +584,9 @@ def server(input: Inputs, output: Outputs, session: Session):
             change = [before, after]
         state = build(settings)
         current.set(state)
-        await session.send_custom_message("palette", {
-            "revision": request["revision"], "settings": settings,
-            "name": state.palette_name, "blocks": state.chroma_ranges,
-            "rows": [(*row, round(barfbow.fitted_chroma(row), 6)) for row in state.rows],
-            "change": change, **inspection.inspect_rows(state.rows),
-            "accents": [barfbow.oklch_to_srgb_hex(62, 85, settings[h]) for h in ("h1", "h2")],
-        })
+        await session.send_custom_message(
+            "palette", palette_payload(state, settings, request["revision"], change)
+        )
 
     # Background work runs outside the reactive flush. Yield frequently even on
     # single-threaded WebAssembly, where a thread pool is unavailable.
@@ -602,17 +603,6 @@ def server(input: Inputs, output: Outputs, session: Session):
             task.cancel()
 
     session.on_ended(stop)
-
-    async def send_surface(chroma):
-        for i in range(WHEEL_RADIAL_STEPS):
-            _wheel_gradient(chroma, ring_lightness(i))
-            await asyncio.sleep(0)
-        await session.send_custom_message("surface", [chroma, _wheel_surface_html(chroma)])
-
-    @reactive.effect
-    @reactive.event(input.surface)
-    def surface():
-        schedule(send_surface(max(0, min(100, float(input.surface())))))
 
     async def send_names():
         for _ in barfbow.warm_color_name_index():

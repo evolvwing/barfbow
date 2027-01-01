@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import barfbow
-from app import _wheel_surface_html
+from app import build, palette_payload, resolve
 
 
 class PreviewPerformanceTests(unittest.TestCase):
@@ -47,17 +47,23 @@ class PreviewPerformanceTests(unittest.TestCase):
         with patch.object(barfbow, "named_color_palette", side_effect=AssertionError):
             self.assertEqual(barfbow.swatch_color_names(colors), expected)
 
-    def test_wheel_cache_is_bounded_and_keyed_by_exact_chroma(self):
-        _wheel_surface_html.cache_clear()
-        self.addCleanup(_wheel_surface_html.cache_clear)
-        original = _wheel_surface_html(55.0)
-        self.assertEqual(original, _wheel_surface_html.__wrapped__(55.0))
-        self.assertIs(_wheel_surface_html(55.0), original)
-        self.assertNotEqual(_wheel_surface_html(55.5), original)
-        info = _wheel_surface_html.cache_info()
-        self.assertEqual((info.hits, info.misses), (1, 2))
-        self.assertIsNotNone(info.maxsize)
-        self.assertLessEqual(info.maxsize, 64)
+    def test_all_views_reuse_one_palette_without_looking_up_names(self):
+        # The 1,000-sample render must reuse the engine's gamut fits. Only
+        # the two hue-control accents may require new fits after build().
+        fit = barfbow.fit_oklch_chroma_to_srgb
+        fit.cache_clear()
+        self.addCleanup(fit.cache_clear)
+        settings = resolve("?n=1000&l_cycles=0.5&c_mode=k&c_interval=7")
+        with patch.object(barfbow, "closest_color_name", side_effect=AssertionError):
+            state = build(settings)
+            misses = fit.cache_info().misses
+            payload = palette_payload(state, settings, revision=7)
+        self.assertLessEqual(fit.cache_info().misses - misses, 2)
+        self.assertEqual(payload["revision"], 7)
+        self.assertEqual(payload["blocks"], state.chroma_ranges)
+        self.assertEqual(len(payload["rows"]), 1000)
+        self.assertEqual([row[:4] for row in payload["rows"]], state.rows)
+        self.assertEqual([row[0] for row in state.rows], payload["strips"]["Original"])
 
 
 if __name__ == "__main__":

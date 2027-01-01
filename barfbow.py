@@ -19,12 +19,14 @@ import argparse
 from importlib import import_module
 import csv
 import sys
-from math import ceil, cos, radians, sin, ulp
+from math import ceil, cos, isfinite, radians, sin, ulp
 from pathlib import Path
 
 
 COLOR_NAMES_PATH = Path(__file__).with_name("color_names_meodai.csv")
 PNG_BACKGROUND = "#F2F2F2"
+DEFAULT_CENTER_HUE = 95.0
+DEFAULT_CENTER_CHROMA = 55.0
 DEFAULT_COMMAND = (
     "python3 barfbow.py --N 100 --H-orbits 2.5 --h1 90 "
     "--L1 30 --L2 85 --L-cycles 3.5 --c1 85 --deltaC -30 --C-mode L"
@@ -334,13 +336,30 @@ def build_palette(N: int, H_orbits: float, h1: float, L1: float, L2: float, L_cy
     chroma_ranges = chroma_plan(N, h_step, full_period, C_values, C_mode)
     return H, half_period, chroma_ranges, rows
 
+def _divergent_center(N: int, neutral: bool, chromatic: bool,
+                      center_hue: float, center_chroma: float) -> tuple[float, float] | None:
+    """Resolve the shared (h, C) target for both the ramp and its PNG title."""
+    if neutral and chromatic:
+        raise ValueError("Choose either a neutral or a chromatic center")
+    if N <= 2 or not (neutral or chromatic):
+        return None
+    if neutral:
+        return 0.0, 0.0
+    if not isfinite(center_hue) or not isfinite(center_chroma):
+        raise ValueError("Center hue and chroma must be finite")
+    return center_hue % 360.0, max(0.0, min(100.0, center_chroma))
+
+
 def build_divergent_palette(N: int, h1: float, h2: float, L1: float, L2: float,
-                            c1: float, c2: float, *, neutral: bool = False):
+                            c1: float, c2: float, *, neutral: bool = False,
+                            chromatic: bool = False, center_hue: float = DEFAULT_CENTER_HUE,
+                            center_chroma: float = DEFAULT_CENTER_CHROMA):
     L_cycles = 1.0
     H = max(1, int(round((N - 1) / (2.0 * L_cycles))))
     half_period = H
     split_index = int(ceil(N / 2.0))
     second_block_count = N - split_index
+    center = _divergent_center(N, neutral, chromatic, center_hue, center_chroma)
 
     def L_i(i: int) -> float:
         if N <= 2:
@@ -356,19 +375,26 @@ def build_divergent_palette(N: int, h1: float, h2: float, L1: float, L2: float,
 
     rows = []
     for i in range(N):
-        L = round(L_i(i), 2)
-        if i < split_index:
-            C = round(c1, 2)
-            h = round(h1, 2)
+        outer_h, outer_c = (h1, c1) if i < split_index else (h2, c2)
+        h = round(outer_h, 2)
+        if center is None or (center[1] > 0 and i in (0, N - 1)):
+            L = round(L_i(i), 2)
+            C = round(outer_c, 2)
         else:
-            C = round(c2, 2)
-            h = round(h2, 2)
-        if neutral and N > 2:
-            # Sample one continuous ramp. Even counts straddle the midpoint
-            # instead of repeating a gray sample at both inner endpoints.
+            # Distance from the midpoint on either arm. Only odd counts land
+            # directly on it. Even counts straddle it without a repeated stop.
+            target_h, target_c = center
             weight = abs(2 * i - (N - 1)) / (N - 1)
             L = round(L2 + weight * (L1 - L2), 2)
-            C = round(weight * (c1 if i < split_index else c2), 2)
+            C = round(target_c + weight * (outer_c - target_c), 2)
+            if target_c > 0 and weight == 0:
+                # Retain the user-entered center at its full precision.
+                L, C, h = L2, target_c, target_h
+            elif target_c > 0:
+                # Follow the shorter arc across 0°. A gray endpoint has
+                # no hue, so keep the chromatic end's hue along that arm.
+                arc = (outer_h - target_h + 180) % 360 - 180 if outer_c else 0
+                h = round((target_h + weight * arc) % 360, 2) % 360
         hex_code = oklch_to_srgb_hex(L, C, h)
         rows.append((hex_code, L, C, h))
 
@@ -674,8 +700,15 @@ def palette_title(N: int, H_orbits: float, h1: float, L1: float, L2: float, L_cy
     ))
 
 def divergent_palette_title(N: int, h1: float, h2: float, L1: float, L2: float,
-                            c1: float, c2: float, split_index: int, *, neutral: bool = False) -> str:
-    if neutral and N > 2:
+                            c1: float, c2: float, split_index: int, *, neutral: bool = False,
+                            chromatic: bool = False, center_hue: float = DEFAULT_CENTER_HUE,
+                            center_chroma: float = DEFAULT_CENTER_CHROMA) -> str:
+    center = _divergent_center(N, neutral, chromatic, center_hue, center_chroma)
+    if center and center[1] > 0:
+        h, c = center
+        chroma = (f"Chroma from {format_number(c1)}% through a center at "
+                  f"h = {format_number(h)}°, C = {format_number(c)}% to {format_number(c2)}%")
+    elif center:
         chroma = f"Chroma from {format_number(c1)}% through a neutral midpoint to {format_number(c2)}%"
     else:
         chroma = f"Chroma : c1 = {format_number(c1)}% for colors 1–{split_index}; c2 = {format_number(c2)}% for colors {split_index + 1}–{N}"
@@ -740,16 +773,20 @@ def build_parser() -> argparse.ArgumentParser:
             "  H  H-orbit  change chroma after each full hue orbit\n"
             "  k           change chroma every k colors; k is floored and made positive\n\n"
             "Divergent mode:\n"
-            "  --divergent uses two fixed hues instead of hue stepping.\n"
+            "  --divergent uses two fixed hues by default.\n"
             "  With N=2, both hues use L2. With N>=3, both outer colors use L1.\n"
-            "  Colors 1..ceil(N/2) use h1/c1; the rest use h2/(c1 + deltaC).\n"
+            "  The two ends use h1/c1 and h2/(c1 + deltaC).\n"
+            "  --neutral and --chromatic join the arms at L2. Odd counts sample\n"
+            "  the center once. Even counts straddle it. N=2 keeps both ends.\n"
+            "  --chromatic takes the shorter hue arc on each side of the center.\n"
             "  In divergent mode, deltaC defaults to 0 unless explicitly provided.\n"
             "  L-cycles is forced to 1. If --h2 is omitted, h2 defaults to h1 + 180.\n\n"
             "Examples:\n"
             "  python3 barfbow.py --N 200 --H-orbits 2 --c1 100 --save-png\n"
             "  python3 barfbow.py --N 80 --L-cycles 1.5 --C-mode H --deltaC -20\n"
             "  python3 barfbow.py --N 80 --C-mode 12 --deltaC -20\n"
-            "  python3 barfbow.py --divergent --N 16 --h1 340 --L1 50 --L2 80 --save-png"
+            "  python3 barfbow.py --divergent --N 16 --h1 340 --L1 50 --L2 80 --save-png\n"
+            "  python3 barfbow.py --divergent --N 9 --chromatic --center-hue 95 --center-chroma 55"
         ),
     )
     parser.add_argument("--N", type=int, default=100,
@@ -774,9 +811,16 @@ def build_parser() -> argparse.ArgumentParser:
                         metavar="{L,H,k}",
                         help="Chroma progression mode. Use L, H, or a positive integer k.")
     parser.add_argument("--divergent", action="store_true",
-                        help="Use two fixed hue/chroma blocks: h1/c1 then h2/(c1 + deltaC), with L-cycles forced to 1.")
-    parser.add_argument("--neutral", action="store_true",
-                        help="With --divergent and N>=3, taper chroma to zero at the midpoint.")
+                        help="Use a two-sided palette with one lightness cycle.")
+    midpoint = parser.add_mutually_exclusive_group()
+    midpoint.add_argument("--neutral", action="store_true",
+                          help="With --divergent and N>=3, taper chroma to zero at the midpoint.")
+    midpoint.add_argument("--chromatic", action="store_true",
+                          help="With --divergent and N>=3, blend both ends into a tunable center at L2.")
+    parser.add_argument("--center-hue", type=float, default=DEFAULT_CENTER_HUE,
+                        help="Hue in degrees for --chromatic, wrapped to 0..360 (default %(default)g).")
+    parser.add_argument("--center-chroma", type=float, default=DEFAULT_CENTER_CHROMA,
+                        help="Chroma percentage for --chromatic, clamped to 0..100 (default %(default)g).")
     parser.add_argument("--save-csv", action="store_true",
                         help="Write the generated Hex/L/C/h table to CSV.")
     parser.add_argument("--csv-path", type=str, default="palette_OKLCh.csv",
@@ -799,6 +843,12 @@ def main():
     args = parser.parse_args()
     if args.neutral and not args.divergent:
         parser.error("--neutral requires --divergent")
+    if args.chromatic and not args.divergent:
+        parser.error("--chromatic requires --divergent")
+    if not args.chromatic and (option_was_supplied("--center-hue") or option_was_supplied("--center-chroma")):
+        parser.error("--center-hue and --center-chroma require --chromatic")
+    if not isfinite(args.center_hue) or not isfinite(args.center_chroma):
+        parser.error("Center hue and chroma must be finite")
 
     N = max(2, int(args.N))
     H_orbits = float(args.H_orbits)
@@ -817,8 +867,10 @@ def main():
 
     if args.divergent:
         split_index = int(ceil(N / 2.0))
+        midpoint = dict(neutral=args.neutral, chromatic=args.chromatic,
+                        center_hue=args.center_hue, center_chroma=args.center_chroma)
         H, half_period, chroma_ranges, rows = build_divergent_palette(
-            N=N, h1=h1, h2=h2, L1=L1, L2=L2, c1=C_values[0], c2=C_values[1], neutral=args.neutral
+            N=N, h1=h1, h2=h2, L1=L1, L2=L2, c1=C_values[0], c2=C_values[1], **midpoint
         )
     else:
         H, half_period, chroma_ranges, rows = build_palette(
@@ -844,7 +896,7 @@ def main():
         print(f"\nSaved CSV to: {args.csv_path}")
 
     if args.divergent:
-        title = divergent_palette_title(N, h1, h2, L1, L2, C_values[0], C_values[1], split_index, neutral=args.neutral)
+        title = divergent_palette_title(N, h1, h2, L1, L2, C_values[0], C_values[1], split_index, **midpoint)
     else:
         title = palette_title(N, H_orbits, h1, L1, L2, L_cycles, c1, deltaC, args.C_mode)
     show_swatch_grid(rows, chroma_ranges, title=title, L_cycles=L_cycles,

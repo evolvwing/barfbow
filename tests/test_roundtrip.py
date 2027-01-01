@@ -14,7 +14,7 @@ import inspection
 
 class RoundTripTests(unittest.TestCase):
     def test_exact_controls_and_engine_output(self):
-        custom = dict(n=301, h_orbits=-3.625, h1=45.25, h2=256.5, l1=10.125,
+        custom = app.DEFAULTS | dict(n=301, h_orbits=-3.625, h1=45.25, h2=256.5, l1=10.125,
                       l2=77.25, l_cycles=0.5, c1=87.5, delta_c=-13.75,
                       c_mode="k", c_interval=47, delta_mode="add",
                       divergent=False, neutral=False)
@@ -59,6 +59,37 @@ class RoundTripTests(unittest.TestCase):
         self.assertEqual(s["h2"], 359.5)
         self.assertEqual(app.resolve(urlencode(s)), s)
         self.assertEqual(app.build(s), app.build(app.resolve(urlencode(s))))
+
+    def test_chromatic_center_round_trip_and_sample_count(self):
+        query = ("?divergent=1&chromatic=1&center_hue=335.125&center_chroma=34.375"
+                 "&l2=76.125&h1=260&h2=30&delta_c=-60")
+        color = barfbow.oklch_to_srgb_hex(76.125, 34.375, 335.125)
+        for n in (2, 3, 10, 301):
+            with self.subTest(n=n):
+                s = app.resolve(query + f"&n={n}")
+                self.assertEqual(app.resolve(urlencode(s)), s)
+                state = app.build(s)
+                report = app.palette_payload(state, s, revision=2)
+                self.assertEqual(len(report["rows"]), n)
+                self.assertEqual(report["center_hex"], None if n == 2 else color)
+                if n % 2:
+                    self.assertEqual(report["rows"][n // 2][:4], (color, 76.125, 34.375, 335.125))
+                elif n > 2:
+                    self.assertNotIn(color, report["strips"]["Original"])
+                self.assertEqual(report["strips"]["Original"], [r[0] for r in state.rows])
+                self.assertEqual(len(report["accents"]), 2 if n == 2 else 3)
+
+    def test_center_options_are_exclusive_bounded_and_opt_in(self):
+        s = app.resolve("?divergent=true&neutral=1&chromatic=on&center_hue=425&center_chroma=-5")
+        self.assertTrue(s["chromatic"])
+        self.assertFalse(s["neutral"])
+        self.assertEqual((s["center_hue"], s["center_chroma"]), (360, 0))
+        neutral = app.resolve("?divergent=true&neutral=1")
+        self.assertEqual(app.build(s).rows, app.build(neutral).rows)
+        self.assertEqual(app.resolve("?center_chroma=nan&center_hue=inf"), app.DEFAULTS)
+        self.assertEqual(app.build(app.resolve("?chromatic=1")), app.build(app.DEFAULTS))
+        self.assertEqual(app.build(app.resolve("?divergent=1&center_hue=5&center_chroma=99")),
+                         app.build(app.resolve("?divergent=1")))
 
     def test_whole_hue_turn_boundaries(self):
         for n, turns, starts in ((125, 2.5, [0, 50, 100]), (125, -2.5, [0, 50, 100]),

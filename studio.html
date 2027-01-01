@@ -1,35 +1,78 @@
 <div id="studio">
   <header>
     <img src="barfbow_logo1.png" alt="Barfbow unicorn logo">
-    <div><h1>Barfbow</h1>OKLCh palette studio</div>
+    <h1>Barfbow</h1>
+    <div class="identity"><strong id="slug">Preparing colors…</strong><span id="count"></span></div>
     <div class="actions"><button id="undo">Undo</button><button id="redo">Redo</button></div>
   </header>
-  <section id="live">
-    <div class="line"><strong id="slug">Preparing colors…</strong><span id="count"></span></div>
-    <div id="original"></div>
+  <div class="name-header"><div id="swatchNames" role="group" aria-label="Color names"></div></div>
+  <section id="live" aria-label="Palette">
+    <div id="original" class="band"></div>
+  </section>
+  <section id="views" aria-label="Color vision simulations"></section>
+  <section id="cylinders" aria-label="OKLCh cylinder views">
     <div id="ticks"></div>
-    <div class="line">
-      <label>Sample <input id="index" type="number" min="1" value="1"></label>
-      <button id="hex" title="Copy HEX">Copy HEX</button>
-      <button id="vector">Copy R vector</button>
-      <span id="nickname"></span>
+    <div id="projections">
+      <figure><figcaption>Isometric</figcaption>
+        <canvas id="iso" tabindex="0" aria-label="Isometric OKLCh view" aria-describedby="gestures"></canvas>
+      </figure>
+      <figure><figcaption>Top</figcaption>
+        <canvas id="topView" tabindex="0" aria-label="Top OKLCh view" aria-describedby="gestures"></canvas>
+      </figure>
+      <figure><figcaption>Lateral</figcaption>
+        <canvas id="lateral" tabindex="0" aria-label="Lateral OKLCh view" aria-describedby="gestures"></canvas>
+      </figure>
     </div>
-    <div id="coordinates"></div>
+    <button id="resetView" title="Reset rotation" aria-label="Reset rotation">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>
+    </button>
+    <span class="sr-instructions" id="gestures">Drag or use arrows to rotate. Shift and left or right steps through samples. Home and End select endpoints. Enter copies HEX.</span>
+    <div id="hoverSample" hidden></div>
     <div id="copyStatus" role="status"></div>
     <input id="copyValue" readonly hidden aria-label="Select and copy color data">
+  </section>
+  <section id="inspector" aria-label="Distinguishability">
+    <button id="optimize" aria-label="Optimize distinguishability">Optimize</button>
+    <details id="distances">
+      <summary>Distinguishability</summary>
+      <div id="pairLabel"></div>
+      <div id="comparison">
+        <div>
+          <div id="pair"></div>
+          <div id="pairHex"></div>
+        </div>
+        <div class="pair-controls">
+          <label>Background <input type="color" value="#ffffff" id="bg"></label>
+          <label>Line width (px) <input type="number" id="stroke" value="2" min="0.5" max="12" step="0.5"></label>
+          <label>Point diameter (px) <input type="number" id="diameter" value="6" min="1" max="28"></label>
+        </div>
+      </div>
+      <small>Click a row label for its closest pair. Euclidean OKLab distances use displayed sRGB. Simulations can’t guarantee readability.</small>
+    </details>
+    <div id="result" role="status"></div>
+    <div id="difference" hidden></div>
   </section>
   <aside>
     <label for="preset">Start with a palette</label>
     <select id="preset"><option value="" disabled>Custom</option></select>
     <div id="basic"></div>
-    <details id="advanced"><summary>Advanced controls</summary>
-      <label><input type="checkbox" id="divergent"> Diverging · two hues</label>
-      <label><input type="checkbox" id="neutral"> Neutral midpoint</label>
+    <details id="advanced" open><summary>Advanced controls</summary>
+      <label><input type="checkbox" id="divergent"> Diverging · two endpoints</label>
+      <div id="midpoints">
+        <label><input type="checkbox" id="neutral"> Neutral midpoint</label>
+        <div class="line">
+          <label><input type="checkbox" id="chromatic" aria-controls="centerControls"> Chromatic center</label>
+          <button id="centerHex" hidden type="button" aria-label="Copy center HEX"></button>
+        </div>
+        <small id="needsCenter" hidden>Use at least 3 samples for a center.</small>
+      </div>
+      <div id="centerControls" hidden></div>
       <div id="angles"></div>
-      <small>Positive turns go clockwise. Use half a lightness cycle for a sequential ramp.</small>
       <div id="levels"></div>
-      <label for="c_mode">Change chroma after each</label>
-      <select id="c_mode"><option value="L">Lightness cycle</option><option value="H">Hue orbit</option><option value="k">Group of k samples</option></select>
+      <div id="progression">
+        <label for="c_mode">Change chroma after each</label>
+        <select id="c_mode"><option value="L">Lightness cycle</option><option value="H">Hue orbit</option><option value="k">Group of k samples</option></select>
+      </div>
       <div id="interval"></div>
       <label for="delta_mode">Chroma progression</label>
       <select id="delta_mode"><option value="add">Add ΔC per block</option><option value="halve">Halve per block</option></select>
@@ -39,7 +82,7 @@
     <div class="actions"><button id="generate_link">Copy link</button><button id="save">★ Favorite</button></div>
     <input id="fallback" hidden readonly aria-label="Shareable palette URL">
     <div id="notice" role="status"></div>
-    <div id="files"><b>Export palette</b></div>
+    <div id="files"><b>Export palette</b><button id="vector">Copy R vector</button></div>
     <details id="favorites"><summary>Local favorites</summary>
       <select id="saved" aria-label="Favorite palette"></select>
       <div class="actions"><button id="load">Restore</button><button id="remove">Remove</button></div>
@@ -47,32 +90,16 @@
     </details>
   </aside>
   <main>
-    <section>
-      <h2>Distinguishability</h2>
-      <p>Choose a closest pair to highlight both samples. Tap to copy a color, or use the arrow keys, Home and End to inspect a strip.</p>
-      <div id="views"></div>
-      <div class="line pair-controls">
-        <label>Background <input type="color" value="#ffffff" id="bg"></label>
-        <label>Line width (px) <input type="number" id="stroke" value="2" min="0.5" max="12" step="0.5"></label>
-        <label>Point diameter (px) <input type="number" id="diameter" value="6" min="1" max="28"></label>
-      </div>
-      <div id="pairLabel"></div>
-      <div id="pair"></div>
-      <div id="pairHex"></div>
-      <p>Distances use displayed sRGB converted to OKLab. Simulations approximate vision and cannot guarantee readability.</p>
-      <button id="optimize">Optimize distinguishability</button>
-      <div id="result" role="status"></div>
-      <div id="difference" hidden></div>
-    </section>
     <details id="light"><summary>Displayed lightness <span id="checks"></span></summary>
       <div id="profile"></div>
     </details>
-    <details id="wheels" open><summary>OKLCh wheels</summary>
-      <p>White center L = 100 · black rim L = 0 · hue clockwise from top. Choose a block or select a sample to follow its path.</p>
-      <select id="block" aria-label="Chroma block"></select>
-      <div id="discs"></div>
-    </details>
     <details id="table"><summary>Palette data</summary>
+      <div class="line sample-tools">
+        <label>Sample <input id="index" type="number" min="1" value="1"></label>
+        <button id="hex" title="Copy HEX">Copy HEX</button>
+        <span id="nickname"></span>
+        <span id="coordinates"></span>
+      </div>
       <div id="scroll" tabindex="0"><table>
         <thead><tr><th>#</th><th>HEX</th><th>L%</th><th>C% requested</th><th>C% fitted</th><th>h°</th><th>Name</th></tr></thead>
         <tbody id="rows"></tbody></table></div>

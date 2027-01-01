@@ -9,7 +9,7 @@ from app import (
     PALETTE_COMPANIONS,
     PALETTE_NAME_GENDERS,
     README_PRESETS,
-    build, resolve, _wheel_surface_html,
+    build, palette_payload, resolve,
     generate_palette_name,
     luminance_cycle_max,
     make_palette_state,
@@ -229,10 +229,24 @@ class ShinyPaletteStateTests(unittest.TestCase):
             for _, c, a, b in state.chroma_ranges:
                 self.assertTrue(all(row[2] == c for row in state.rows[a:b + 1]))
 
-    def test_wheel_surface_includes_dark_rim(self):
-        surface = _wheel_surface_html(85)
-        self.assertIn("#000000 0deg", surface)
-        self.assertIn("#FFFFFF 0deg", surface)
+    def test_cylinder_coordinates_retain_requested_chroma_at_lightness_extremes(self):
+        settings = resolve("?n=3&h_orbits=1.5&l_cycles=0.5&l1=0&l2=100&c1=85")
+        rows = palette_payload(build(settings), settings, revision=1)["rows"]
+        self.assertEqual(rows[0][:4], ("#000000", 0, 85, 90))
+        self.assertEqual(rows[-1][:4], ("#FFFFFF", 100, 85, 90))
+        self.assertLess(rows[0][4], rows[0][2])
+        self.assertLess(rows[-1][4], rows[-1][2])
+        for row in rows:
+            self.assertLessEqual(row[4], row[2])
+            self.assertAlmostEqual(row[4], barfbow.fitted_chroma(row[:4]), places=6)
+
+    def test_cylinder_uses_individual_chroma_for_neutral_diverging_ramp(self):
+        settings = resolve("?divergent=1&n=5&neutral=1&delta_c=-60")
+        rows = palette_payload(build(settings), settings, revision=1)["rows"]
+        self.assertEqual([row[2] for row in rows], [85, 42.5, 0, 12.5, 25])
+        self.assertEqual(rows[-1][:4], ("#1F2A56", 30, 25, 270))
+
+    def test_png_wheel_includes_dark_rim(self):
         self.assertAlmostEqual(barfbow.oklch_wheel_xy(10, 90, 110)[0], 99)
 
 

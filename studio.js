@@ -5,17 +5,19 @@
   const text = (id, value) => el(id).textContent = value;
   const controls = {
     n:["basic","Samples · N",2,1000,1],
-    h_orbits:["angles","Hue orbits", -8,8,.01],
+    center_hue:["centerControls","Center hue · °",0,360,.1],
+    center_chroma:["centerControls","Center chroma · %",0,100,.1],
+    h_orbits:["angles","Hue orbits", -8,8,.1],
     h1:["angles","Starting hue · °",0,360,.1],
     h2:["angles","Second hue · °",0,360,.1],
-    l_cycles:["levels","Lightness cycles",.1,12,.01],
+    l_cycles:["levels","Lightness cycles",.1,12,.1],
     l1:["levels","Starting lightness · %",0,100,.1],
     l2:["levels","Peak or trough · %",0,100,.1],
     c1:["levels","Initial chroma · %",0,100,.1],
     c_interval:["interval","Samples per group · k",1,1000,1],
     delta_c:["stepper","Chroma change · ΔC",-100,100,.1]
   };
-  const history = [], future = [], tracks = new Map(), names = new Map(), surfaces = new Map();
+  const history = [], future = [], tracks = new Map(), names = new Map();
   let data, settings, revision = 0, index = 0, view = "", timer, nameTimer, drag;
   const defaults = {...presets.default};
   delete defaults.label;
@@ -51,7 +53,7 @@
     try {
       await navigator.clipboard.writeText(value);
       if (copyAttempt !== attempt) return;
-      text(message,"Copied to clipboard");
+      text(message,value.startsWith("#") ? "Copied "+value : "Copied to clipboard");
       copyTimer = setTimeout(()=>text(message,""),1800);
     } catch {
       if (copyAttempt !== attempt) return;
@@ -59,13 +61,14 @@
       // Leave keyboard focus on the strip when copying is blocked.
       text(message,link ? "Select and copy the link above." : "Tap the field to select and copy.");
       if (link) fallback.select();
+      else copyTimer = setTimeout(()=>text(message,""),2600);
     }
   }
   function request(search, optimize = false, delay = 0) {
     clearTimeout(timer);
     const payload = {search, optimize, revision:++revision};
     el("files").inert = true;
-    for (const id of ["save","generate_link","optimize"]) el(id).disabled = true;
+    for (const id of ["save","generate_link","optimize","centerHex"]) el(id).disabled = true;
     clearCopy();
     el("difference").hidden = true;
     text("result",optimize ? "Checking nearby palettes…" : "");
@@ -80,12 +83,31 @@
         // A previous server reply must not overwrite a new draft being typed.
         if (node.type==="number" && node===document.activeElement && node.dataset.draft) continue;
         if (node.valueAsNumber !== s[key]) node.value = s[key];
+        // The thumb may snap to a nearby tenth for an exact typed or shared value.
+        if (node===el(key)) node.setAttribute("aria-valuetext",String(s[key]));
       }
     }
     for (const key of ["c_mode","delta_mode"]) el(key).value = s[key];
-    for (const key of ["divergent","neutral"]) el(key).checked = s[key];
+    for (const key of ["divergent","neutral","chromatic"]) el(key).checked = s[key];
     for (const key of ["h_orbits","l_cycles","c_mode"]) el(key).disabled = s.divergent;
-    el("neutral").disabled = el("h2").disabled = !s.divergent;
+    for (const key of ["h_orbits","l_cycles"]) el(key).parentNode.hidden = s.divergent;
+    el("progression").hidden = s.divergent;
+    el("h2").disabled = !s.divergent;
+    const hasCenter = s.divergent && s.n > 2;
+    el("midpoints").hidden = !s.divergent;
+    el("needsCenter").hidden = !s.divergent || s.n > 2;
+    el("neutral").disabled = el("chromatic").disabled = !hasCenter;
+    const colorCenter = hasCenter && s.chromatic;
+    el("centerControls").hidden = !colorCenter;
+    el("center_hue").disabled = el("center_chroma").disabled = !colorCenter;
+    el("centerHex").hidden = !colorCenter || !data?.center_hex;
+    // Reuse the existing L2 control so there's only one center lightness.
+    const light = el("l2").parentNode;
+    if (colorCenter && light.parentNode !== el("centerControls")) el("centerControls").append(light);
+    if (!colorCenter && light.parentNode !== el("levels")) el("c1").parentNode.before(light);
+    const lightLabel = hasCenter ? "Center lightness · %" : controls.l2[1];
+    light.querySelector("label").textContent = lightLabel;
+    el("l2_num").setAttribute("aria-label",lightLabel+" exact");
     el("interval").hidden = s.divergent || s.c_mode !== "k";
     el("delta_c").disabled = s.delta_mode === "halve";
     for (const key in controls) el(key+"_num").disabled = el(key).disabled;
@@ -117,7 +139,8 @@
     for (const node of [range,number]) Object.assign(node,{min,max,step});
     if (step !== 1) number.step = "any";
     range.oninput = () => {
-      apply({...settings,[key]:range.valueAsNumber},drag !== key,55);
+      const value = Math.round(range.valueAsNumber * 10) / 10;
+      apply({...settings,[key]:value},drag !== key,55);
       drag = key;
     };
     range.onchange = () => drag = null;
@@ -137,11 +160,13 @@
       if (e.key==="Enter" || e.key==="Escape") number.blur();
     };
   }
-  for (const key of ["divergent","neutral","c_mode","delta_mode"]) {
+  for (const key of ["divergent","neutral","chromatic","c_mode","delta_mode"]) {
     el(key).onchange = e => {
       const node = e.target;
       const next = {...settings,[key]:node.type==="checkbox" ? node.checked : node.value};
       if (key==="divergent" && next.divergent) next.delta_c = 0;
+      if (key==="chromatic" && next.chromatic) next.neutral = false;
+      if (key==="neutral" && next.neutral) next.chromatic = false;
       apply(next);
     };
   }
@@ -161,6 +186,10 @@
     copy(url.href,true);
   });
   action("hex",()=>copy(data.rows[index][0]));
+  action("centerHex",()=>{
+    if (data.rows.length%2) select((data.rows.length-1)/2);
+    copy(data.center_hex);
+  });
   action("vector",()=>copy("c("+data.strips.Original.map(c=>JSON.stringify(c)).join(", ")+")"));
   action("optimize",()=>request(query(settings),true));
 
@@ -196,35 +225,68 @@
     }));
     bar.classList.toggle("has-midpoint", data.settings.divergent && n>2);
   }
+  // The name row points at swatch centers. Leave enough room perpendicular
+  // to the slanted text, even when rounding to whole sample indices.
+  function nameSlots() {
+    const bar = el("swatchNames"), n = data.rows.length;
+    const width = tracks.get("Original").clientWidth;
+    const stride = Math.max(1, Math.ceil(n * 27 / Math.max(1,width)));
+    const count = Math.max(2, Math.min(32, 1 + Math.floor((n-1) / stride)));
+    const key = n + "/" + count;
+    if (bar.dataset.key === key) return false;
+    bar.dataset.key = key;
+    bar.replaceChildren();
+    for (let j=0; j<count; j++) {
+      const i = Math.round(j*(n-1)/(count-1));
+      const button = document.createElement("button");
+      button.dataset.index = i;
+      button.style.left = (100*(i+0.5)/n)+"%";
+      button.onclick = () => {select(i);copy(data.rows[i][0]);};
+      bar.append(button);
+    }
+    return true;
+  }
   const resize = new ResizeObserver(()=>{
     if(!data) return;
     for(const [label,track] of tracks) paint(track.firstChild,data.strips[label]);
     markers();
     ticks();
+    if(nameSlots()) lookup();
     compare();
   });
+  // Keep the palette and cylinders together once the simulations scroll away.
+  const pin = new ResizeObserver(()=>{
+    const height = el("live").offsetHeight +
+      (getComputedStyle(el("cylinders")).position==="sticky" ? el("cylinders").offsetHeight : 0);
+    el("studio").style.setProperty("--pin-height",height+"px");
+  });
+  pin.observe(el("live"));
+  pin.observe(el("cylinders"));
   function makeTracks() {
     for(const label in data.strips) {
-      const line = document.createElement("div");
-      line.className = "line";
-      line.innerHTML = "<b>"+label+"</b><button id='pair-"+label+"'></button>";
-      if (label==="Original") {
-        line.firstChild.textContent = "Original palette";
-        line.classList.add("source-pair");
-      }
-      el("views").append(line);
+      const line = label==="Original" ? el("original") : document.createElement("div");
+      line.className = "band";
+      if (label!=="Original") el("views").append(line);
+      const pair = document.createElement("button");
+      pair.id = "pair-"+label;
+      pair.setAttribute("aria-controls","distances");
+      pair.textContent = label;
+      line.append(pair);
       action("pair-"+label,()=>{
         view = view===label ? "" : label;
+        el("distances").open = !!view;
         select(view ? data.pairs[label][0] : index);
+        if (view) el("inspector").scrollIntoView({block:"nearest"});
       });
       const node = document.createElement("div");
       node.className = "track";
       node.tabIndex = 0;
       node.setAttribute("role","slider");
       node.setAttribute("aria-label",label);
+      node.title = "Click to copy · Arrow keys to inspect · Home / End for endpoints";
       node.setAttribute("aria-valuemin",1);
       node.append(document.createElement("canvas"));
-      (label==="Original" ? el("original") : el("views")).append(node);
+      line.append(node);
       tracks.set(label,node);
       node.onclick = e => {
         const rect = node.getBoundingClientRect();
@@ -240,7 +302,7 @@
         if (e.key==="Enter" || e.key===" ") {e.preventDefault();copy(data.strips[label][index]);}
       };
     }
-    resize.observe(el("original"));
+    resize.observe(tracks.get("Original"));
   }
   el("index").onchange = e => select(Number(e.target.value)-1);
   el("bg").oninput = () => {showPair();examples();};
@@ -273,7 +335,7 @@
     const [a,b,d] = data.pairs[label];
     const stroke = el("stroke").valueAsNumber || 2;
     const diameter = el("diameter").valueAsNumber || 6;
-    text("pairLabel",label+" · #"+(a+1)+" and #"+(b+1)+" · distance "+d.toFixed(5));
+    text("pairLabel",label+" · #"+(a+1)+" + #"+(b+1)+" · Δ "+d.toFixed(5));
     el("pair").style.background = el("bg").value;
     el("pair").innerHTML = [a,b].map(i=>{
       const hex = data.strips[label][i];
@@ -290,6 +352,14 @@
     }
     text("pairHex",[a,b].map(i=>"#"+(i+1)+"  "+data.strips[label][i]).join("      "));
   }
+  el("distances").ontoggle = () => {
+    if(!data) return;
+    const next = el("distances").open ? view || "Original" : "";
+    if (next!==view) {
+      view = next;
+      select(view ? data.pairs[view][0] : index);
+    }
+  };
   function profile() {
     if (data && el("light").open) drawProfile(el("profile"),data,index,select);
   }
@@ -302,11 +372,11 @@
     el("index").value = index+1;
     const [hex,L,C,h,fit] = data.rows[index];
     text("hex","Copy "+hex);
-    text("coordinates","L "+L+"% · h "+h+"° · C "+C+"% requested / "+(+fit.toFixed(2))+"% fitted");
+    text("coordinates","L "+L+"% · h "+h+"° · C "+C+"% → "+(+fit.toFixed(2))+"% fitted");
     for (const [label,node] of tracks) {
       const [a,b,d] = data.pairs[label];
       const button = el("pair-"+label);
-      button.textContent = "#"+(a+1)+" + #"+(b+1)+" · "+d.toFixed(5);
+      button.title = "Compare closest pair · OKLab distance "+d.toFixed(5);
       button.classList.toggle("active",label===view);
       button.setAttribute("aria-pressed",String(label===view));
       button.setAttribute("aria-label",label+" closest pair, samples "+(a+1)+" and "+(b+1)+", distance "+d.toFixed(5));
@@ -318,7 +388,7 @@
     showPair();
     highlightRow();
     profile();
-    wheels();
+    cylinders.show(data,index,view ? data.pairs[view].slice(0,2) : []);
     examples();
     lookup();
   }
@@ -365,7 +435,17 @@
     if (row) {select(row.sectionRowIndex);copy(data.rows[index][0]);}
   };
   function fillNames() {
-    text("nickname",names.get(data.rows[index][0]) || "");
+    const current = names.get(data.rows[index][0]) || "";
+    text("nickname",current);
+    el("nickname").title = current;
+    for (const button of el("swatchNames").children) {
+      const i = +button.dataset.index, hex = data.rows[i][0];
+      const name = names.get(hex) || "";
+      button.hidden = !name;
+      if (name!==button.textContent) button.textContent = name;
+      button.title = name+" · #"+(i+1)+" · "+hex;
+      button.classList.toggle("current",i===index);
+    }
     if(el("table").open) data.rows.forEach(([hex],i)=>{
       const row = el("rows").children[i];
       const name = names.get(hex) || "";
@@ -376,68 +456,27 @@
     clearTimeout(nameTimer);
     fillNames();
     nameTimer = setTimeout(()=>{
-      const colors = el("table").open ? data.strips.Original : [data.rows[index][0]];
+      const colors = el("table").open ? data.strips.Original :
+        [data.rows[index][0], ...Array.from(el("swatchNames").children,
+                                           button=>data.rows[+button.dataset.index][0])];
       const missing = [...new Set(colors.filter(c=>!names.has(c)))];
       if(missing.length) send("lookup",missing);
-    },450);
+    },200);
   }
-  el("block").onchange = e => select(data.blocks[+e.target.value][2]);
-  el("wheels").ontoggle = () => wheels();
-  el("discs").onclick = e => {
-    if(e.target.matches("circle")) {
-      select(+e.target.dataset.index);
-      copy(data.rows[index][0]);
-    }
-  };
-  const pending = new Set();
-  function wheels() {
-    if(!data || !el("wheels").open) return;
-    const selected = data.blocks.findIndex(([,,a,b])=>index>=a && index<=b);
-    el("block").value = selected;
-    const blocks = data.blocks.length<=4 ? data.blocks : [data.blocks[selected]];
-    const full = data.blocks.length>1 ? [["Overview",data.blocks[0][1],0,data.rows.length-1],...blocks] : blocks;
-    const key = data.revision+"/"+(data.blocks.length>4 ? selected : "");
-    if(el("discs").dataset.key !== key) {
-      el("discs").dataset.key = key;
-      el("discs").innerHTML = full.map(([name,c,a,b])=>{
-        const dots = [];
-        for(let j=a;j<=b;j++){
-          const [hex,L,,h] = data.rows[j];
-          const angle = h*Math.PI/180, radius = 110*(1-L/100);
-          dots.push('<circle data-index="'+j+'" cx="'+(110+radius*Math.sin(angle))+
-            '" cy="'+(110-radius*Math.cos(angle))+'" r="3" fill="'+hex+'" stroke="'+
-            (L>55?"black":"white")+'"><title>#'+(j+1)+' '+hex+'</title></circle>');
-        }
-        return '<div class="disc">'+name+' · C '+(+c.toFixed(2))+'% · '+(a+1)+'–'+(b+1)+
-          '<div class="wheel"><div data-c="'+c+'">'+(surfaces.get(c)||"")+
-          '</div><svg viewBox="0 0 220 220">'+dots.join("")+'</svg></div></div>';
-      }).join("");
-      for(const [,c] of full) if(!surfaces.has(c) && !pending.has(c)) {
-        pending.add(c);
-        setTimeout(()=>{
-          if (document.querySelector('[data-c="'+c+'"]')) send("surface",c);
-          else pending.delete(c);
-        },80+pending.size*45);
-      }
-    }
-    const discs = el("discs");
-    discs.querySelectorAll(".selected,.paired-dot").forEach(node=>node.remove());
-    const others = view ? data.pairs[view].slice(0,2).filter(i=>i!==index) : [];
-    for (const i of [...others,index]) {
-      discs.querySelectorAll('[data-index="'+i+'"]').forEach(node=>{
-        const top = node.cloneNode(true);
-        top.classList.add(i===index ? "selected" : "paired-dot");
-        top.setAttribute("r",6);
-        top.setAttribute("stroke-width",2);
-        node.parentNode.append(top);
-      });
-    }
-  }
+  const cylinders = createCylinders(el("cylinders"), i=>{
+    select(i);
+    copy(data.rows[index][0]);
+  }, select, hex=>names.get(hex));
   const storage = "barfbow.favorites.v1";
   let saved = [];
   try {
     const list = JSON.parse(localStorage.getItem(storage) || "[]");
-    if (Array.isArray(list)) saved = list.filter(item=>
+    // Supply just the missing midpoint fields for favorites saved before
+    // chromatic centers were available. Keep validating every other field.
+    const {chromatic,center_hue,center_chroma} = defaults;
+    if (Array.isArray(list)) saved = list.map(item=>({
+      ...item, settings:{chromatic,center_hue,center_chroma,...item?.settings}
+    })).filter(item=>
       item && typeof item.name==="string" && item.settings &&
       Object.keys(defaults).every(key=>typeof item.settings[key]===typeof defaults[key]) &&
       Array.isArray(item.colors) && item.colors.length===item.settings.n &&
@@ -503,20 +542,27 @@
     for(const id of ["save","generate_link","optimize"]) el(id).disabled = false;
     el("h1").style.accentColor = data.accents[0];
     el("h2").style.accentColor = data.accents[1];
+    if (data.center_hex) {
+      const chip = el("centerHex");
+      chip.disabled = false;
+      chip.style.backgroundColor = data.center_hex;
+      chip.title = "Copy center " + data.center_hex;
+      chip.setAttribute("aria-label",chip.title);
+      el("center_hue").style.accentColor = data.accents[2];
+    }
     text("slug",data.name);
     text("count",settings.n+" samples · "+data.unique+" unique HEX");
-    text("rules",data.blocks.length+" chroma blocks · values clamp to 0–100%."+
-      (settings.neutral && settings.divergent && settings.n>2 ? " Wheels show endpoint chroma. Dots taper to neutral." : ""));
+    text("rules", settings.divergent && settings.n>2 && (settings.neutral || settings.chromatic)
+      ? (settings.n%2 ? "Center at sample "+(settings.n+1)/2 : "Center between samples "+settings.n/2+" and "+(settings.n/2+1))
+      : data.blocks.length+(data.blocks.length===1 ? " chroma block" : " chroma blocks"));
     text("checks",data.reversals+" reversals · "+data.flat_steps+
       " flat steps · "+(settings.n-data.unique)+" duplicate samples");
     const single = data.blocks.length===1;
     el("delta_mode").disabled = single;
     el("delta_c").disabled = el("delta_c_num").disabled = single || settings.delta_mode==="halve";
-    el("block").hidden = single;
-    el("block").replaceChildren(...data.blocks.map(([key,c,a,b],i)=>
-      new Option(key+" · "+(+c.toFixed(2))+"% · samples "+(a+1)+"–"+(b+1),i)));
     if (!tracks.size) makeTracks();
     for(const [label,node] of tracks) paint(node.firstChild,data.strips[label]);
+    nameSlots();
     ticks();
     if (!previous || settings.divergent!==previous.settings.divergent ||
         settings.l_cycles!==previous.settings.l_cycles)
@@ -536,12 +582,6 @@
     Shiny.addCustomMessageHandler("names",map=>{
       for(const [hex,name] of Object.entries(map)) names.set(hex,name);
       fillNames();
-    });
-    Shiny.addCustomMessageHandler("surface",([c,html])=>{
-      pending.delete(c);
-      if(surfaces.size>=32) surfaces.delete(surfaces.keys().next().value);
-      surfaces.set(c,html);
-      document.querySelectorAll('[data-c="'+c+'"]').forEach(node=>node.innerHTML=html);
     });
     $(document).on("shiny:connected",()=>request(settings ? query(settings) : locationForLink().search || location.search));
   }
