@@ -39,6 +39,11 @@ class PackageTests(unittest.TestCase):
             requirements = next(item for item in bundle if item["name"] == "requirements.txt")
             self.assertNotIn("matplotlib", requirements["content"])
             self.assertIn("shiny", requirements["content"])
+            # A missing renderer would break all three views in the Pages app.
+            missing = [entry for entry in bundle if entry["name"] != "cylinders.js"]
+            manifest.write_text(json.dumps(missing), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "file list"):
+                site.verify_bundle(folder)
             manifest.write_text(json.dumps(bundle + [bundle[0]]), encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "file list"):
                 site.verify_bundle(folder)

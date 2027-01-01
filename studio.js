@@ -15,7 +15,7 @@
     c_interval:["interval","Samples per group · k",1,1000,1],
     delta_c:["stepper","Chroma change · ΔC",-100,100,.1]
   };
-  const history = [], future = [], tracks = new Map(), names = new Map(), surfaces = new Map();
+  const history = [], future = [], tracks = new Map(), names = new Map();
   let data, settings, revision = 0, index = 0, view = "", timer, nameTimer, drag;
   const defaults = {...presets.default};
   delete defaults.label;
@@ -51,7 +51,7 @@
     try {
       await navigator.clipboard.writeText(value);
       if (copyAttempt !== attempt) return;
-      text(message,"Copied to clipboard");
+      text(message,value.startsWith("#") ? "Copied "+value : "Copied to clipboard");
       copyTimer = setTimeout(()=>text(message,""),1800);
     } catch {
       if (copyAttempt !== attempt) return;
@@ -229,13 +229,14 @@
     if(nameSlots()) lookup();
     compare();
   });
-  // Keep the palette and wheels together once the simulations scroll away.
+  // Keep the palette and cylinders together once the simulations scroll away.
   const pin = new ResizeObserver(()=>{
-    const height = el("live").offsetHeight + el("wheels").offsetHeight;
+    const height = el("live").offsetHeight +
+      (getComputedStyle(el("cylinders")).position==="sticky" ? el("cylinders").offsetHeight : 0);
     el("studio").style.setProperty("--pin-height",height+"px");
   });
   pin.observe(el("live"));
-  pin.observe(el("wheels"));
+  pin.observe(el("cylinders"));
   function makeTracks() {
     for(const label in data.strips) {
       const line = label==="Original" ? el("original") : document.createElement("div");
@@ -362,7 +363,7 @@
     showPair();
     highlightRow();
     profile();
-    wheels();
+    cylinders.show(data,index,view ? data.pairs[view].slice(0,2) : []);
     examples();
     lookup();
   }
@@ -437,60 +438,10 @@
       if(missing.length) send("lookup",missing);
     },200);
   }
-  el("block").onchange = e => select(data.blocks[+e.target.value][2]);
-  el("discs").onclick = e => {
-    if(e.target.matches("circle")) {
-      select(+e.target.dataset.index);
-      copy(data.rows[index][0]);
-    }
-  };
-  const pending = new Set();
-  function wheels() {
-    if(!data) return;
-    const selected = data.blocks.findIndex(([,,a,b])=>index>=a && index<=b);
-    el("block").value = selected;
-    const blocks = data.blocks.length<=4 ? data.blocks : [data.blocks[selected]];
-    const full = data.blocks.length>1 ? [["Overview",data.blocks[0][1],0,data.rows.length-1],...blocks] : blocks;
-    const key = data.revision+"/"+(data.blocks.length>4 ? selected : "");
-    if(el("discs").dataset.key !== key) {
-      el("discs").dataset.key = key;
-      el("discs").innerHTML = full.map(([name,c,a,b])=>{
-        const dots = [];
-        for(let j=a;j<=b;j++){
-          const [hex,L,,h] = data.rows[j];
-          const angle = h*Math.PI/180, radius = 110*(1-L/100);
-          dots.push('<circle data-index="'+j+'" cx="'+(110+radius*Math.sin(angle))+
-            '" cy="'+(110-radius*Math.cos(angle))+'" r="3" fill="'+hex+'" stroke="'+
-            (L>55?"black":"white")+'"><title>#'+(j+1)+' '+hex+'</title></circle>');
-        }
-        const title = name+" · C "+(+c.toFixed(2))+"% · "+(a+1)+"–"+(b+1);
-        return '<div class="disc" title="'+title+'"><div class="caption">'+
-          '<b>'+(name==="Overview" ? "All" : name)+'</b> <span>'+ (+c.toFixed(2))+
-          '%</span><small>'+(a+1)+'–'+(b+1)+'</small></div>'+
-          '<div class="wheel"><div data-c="'+c+'">'+(surfaces.get(c)||"")+
-          '</div><svg viewBox="0 0 220 220">'+dots.join("")+'</svg></div></div>';
-      }).join("");
-      for(const [,c] of full) if(!surfaces.has(c) && !pending.has(c)) {
-        pending.add(c);
-        setTimeout(()=>{
-          if (document.querySelector('[data-c="'+c+'"]')) send("surface",c);
-          else pending.delete(c);
-        },80+pending.size*45);
-      }
-    }
-    const discs = el("discs");
-    discs.querySelectorAll(".selected,.paired-dot").forEach(node=>node.remove());
-    const others = view ? data.pairs[view].slice(0,2).filter(i=>i!==index) : [];
-    for (const i of [...others,index]) {
-      discs.querySelectorAll('[data-index="'+i+'"]').forEach(node=>{
-        const top = node.cloneNode(true);
-        top.classList.add(i===index ? "selected" : "paired-dot");
-        top.setAttribute("r",6);
-        top.setAttribute("stroke-width",2);
-        node.parentNode.append(top);
-      });
-    }
-  }
+  const cylinders = createCylinders(el("cylinders"), i=>{
+    select(i);
+    copy(data.rows[index][0]);
+  }, select, hex=>names.get(hex));
   const storage = "barfbow.favorites.v1";
   let saved = [];
   try {
@@ -563,16 +514,12 @@
     el("h2").style.accentColor = data.accents[1];
     text("slug",data.name);
     text("count",settings.n+" samples · "+data.unique+" unique HEX");
-    text("rules",data.blocks.length+" chroma blocks · values clamp to 0–100%."+
-      (settings.neutral && settings.divergent && settings.n>2 ? " Wheels show endpoint chroma. Dots taper to neutral." : ""));
+    text("rules",data.blocks.length+(data.blocks.length===1 ? " chroma block" : " chroma blocks"));
     text("checks",data.reversals+" reversals · "+data.flat_steps+
       " flat steps · "+(settings.n-data.unique)+" duplicate samples");
     const single = data.blocks.length===1;
     el("delta_mode").disabled = single;
     el("delta_c").disabled = el("delta_c_num").disabled = single || settings.delta_mode==="halve";
-    el("block").hidden = single;
-    el("block").replaceChildren(...data.blocks.map(([key,c,a,b],i)=>
-      new Option(key+" · "+(+c.toFixed(2))+"% · samples "+(a+1)+"–"+(b+1),i)));
     if (!tracks.size) makeTracks();
     for(const [label,node] of tracks) paint(node.firstChild,data.strips[label]);
     nameSlots();
@@ -595,12 +542,6 @@
     Shiny.addCustomMessageHandler("names",map=>{
       for(const [hex,name] of Object.entries(map)) names.set(hex,name);
       fillNames();
-    });
-    Shiny.addCustomMessageHandler("surface",([c,html])=>{
-      pending.delete(c);
-      if(surfaces.size>=32) surfaces.delete(surfaces.keys().next().value);
-      surfaces.set(c,html);
-      document.querySelectorAll('[data-c="'+c+'"]').forEach(node=>node.innerHTML=html);
     });
     $(document).on("shiny:connected",()=>request(settings ? query(settings) : locationForLink().search || location.search));
   }

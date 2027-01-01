@@ -10,7 +10,6 @@ import re
 import sys
 import tempfile
 from dataclasses import dataclass
-from functools import lru_cache
 from math import atan2, ceil, cos, degrees, isfinite, radians, sin
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -488,39 +487,6 @@ def make_palette_state(
     )
 
 
-WHEEL_RADIAL_STEPS = 36
-
-
-@lru_cache(maxsize=36 * 32)
-def _wheel_gradient(chroma: float, lightness: float) -> str:
-    """Return a hue ring at one true OKLCh lightness and chroma."""
-    stops = []
-    for hue in range(0, 361, 10):
-        color = barfbow.oklch_to_srgb_hex(lightness, chroma, hue)
-        stops.append(f"{color} {hue}deg")
-    return ",".join(stops)
-
-
-def ring_lightness(index):
-    fraction = index / (WHEEL_RADIAL_STEPS - 1)
-    return 100 - fraction * (100 - barfbow.WHEEL_MIN_LIGHTNESS)
-
-
-@lru_cache(maxsize=32)
-def _wheel_surface_html(chroma: float) -> str:
-    """Render the wheel as nested, gamut-fitted OKLCh lightness layers."""
-    rings = []
-    for radial_index in reversed(range(WHEEL_RADIAL_STEPS)):
-        outer_fraction = min(1, (radial_index + 0.5) / (WHEEL_RADIAL_STEPS - 1))
-        lightness = ring_lightness(radial_index)
-        inset = (1.0 - outer_fraction) * 50.0
-        rings.append(
-            '<span class="wheel-ring" '
-            f'style="inset:{inset:.4f}%;--wheel:{_wheel_gradient(chroma, lightness)}"></span>'
-        )
-    return f'<div class="wheel-surface" aria-hidden="true">{"".join(rings)}</div>'
-
-
 def resolve(search):
     """One transaction, including dependent limits and inactive controls."""
     values = parse_shared_parameters(search)
@@ -547,6 +513,21 @@ def build(settings):
     return make_palette_state(**args)
 
 
+def palette_payload(state: PaletteState, settings, revision, change=None):
+    """Share one ordered set of requested coordinates across all client views.
+
+    The last column records fitted chroma for the data table. All projections
+    use the original L, C, h columns and the displayed HEX from the same row.
+    """
+    return {
+        "revision": revision, "settings": settings,
+        "name": state.palette_name, "blocks": state.chroma_ranges,
+        "rows": [(*row, round(barfbow.fitted_chroma(row), 6)) for row in state.rows],
+        "change": change, **inspection.inspect_rows(state.rows),
+        "accents": [barfbow.oklch_to_srgb_hex(62, 85, settings[h]) for h in ("h1", "h2")],
+    }
+
+
 def asset(filename):
     return Path(__file__).with_name(filename).read_text(encoding="utf-8")
 
@@ -559,7 +540,7 @@ app_ui = ui.page_fluid(
            id="downloads"),
     ui.tags.script(ui.HTML(
         "const presets = " + json.dumps(README_PRESETS) + ";\n"
-        + asset("examples.js") + "\n" + asset("profile.js") + "\n" + asset("studio.js")
+        + "\n;\n".join(map(asset, ("examples.js", "profile.js", "cylinders.js", "studio.js")))
     )),
     title="Barfbow · OKLCh palette studio",
 )
@@ -579,13 +560,9 @@ def server(input: Inputs, output: Outputs, session: Session):
             change = [before, after]
         state = build(settings)
         current.set(state)
-        await session.send_custom_message("palette", {
-            "revision": request["revision"], "settings": settings,
-            "name": state.palette_name, "blocks": state.chroma_ranges,
-            "rows": [(*row, round(barfbow.fitted_chroma(row), 6)) for row in state.rows],
-            "change": change, **inspection.inspect_rows(state.rows),
-            "accents": [barfbow.oklch_to_srgb_hex(62, 85, settings[h]) for h in ("h1", "h2")],
-        })
+        await session.send_custom_message(
+            "palette", palette_payload(state, settings, request["revision"], change)
+        )
 
     # Background work runs outside the reactive flush. Yield frequently even on
     # single-threaded WebAssembly, where a thread pool is unavailable.
@@ -602,17 +579,6 @@ def server(input: Inputs, output: Outputs, session: Session):
             task.cancel()
 
     session.on_ended(stop)
-
-    async def send_surface(chroma):
-        for i in range(WHEEL_RADIAL_STEPS):
-            _wheel_gradient(chroma, ring_lightness(i))
-            await asyncio.sleep(0)
-        await session.send_custom_message("surface", [chroma, _wheel_surface_html(chroma)])
-
-    @reactive.effect
-    @reactive.event(input.surface)
-    def surface():
-        schedule(send_surface(max(0, min(100, float(input.surface())))))
 
     async def send_names():
         for _ in barfbow.warm_color_name_index():

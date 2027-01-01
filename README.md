@@ -6,7 +6,7 @@
 
 `barfbow` is an interactive Shiny app for designing OKLCh color
 palettes in real time. It includes color-vision simulations, monochrome rendering,
-named swatches, OKLCh walk wheels, presets, deterministic palette names, shareable
+named swatches, linked OKLCh cylinder views, presets, deterministic palette names, shareable
 links, and palette exports.
 
 **Use the live app:** [https://evolvwing.github.io/barfbow/](https://evolvwing.github.io/barfbow/)
@@ -30,8 +30,8 @@ Choose the number of colors (`N`), then set how many times the palette should or
 ## Interactive studio
 
 Choose **Categorical**, **Sequential**, or either diverging example from the
-preset menu. Set the sample count and open **Advanced controls** to change
-hue, OKLCh lightness or chroma. Sliders move in tenths, except for sample
+preset menu. **Advanced controls** starts expanded so you can adjust hue,
+OKLCh lightness and chroma immediately. Sliders move in tenths, except for sample
 counts and group sizes, which use whole numbers. Type finer values beside
 the sliders to preserve them in shared links and exports.
 For example, the categorical preset uses 3.6 turns and both diverging presets
@@ -41,19 +41,24 @@ Chroma clamps separately in each block, so the default sequence is 85, 55,
 
 - Tap a name above the palette to select its swatch and copy the HEX.
   The labels adapt to the available width and include both endpoints.
-  The original strip and OKLCh wheels stay visible as you scroll through
-  the controls. On short landscape screens the wheels precede the simulations.
-- Tap a strip to copy its displayed HEX. With a strip focused, use arrow keys,
-  Home and End to select, then Enter or Space to copy. The sample field reaches
-  every value even when the display has fewer pixels than samples. The pinned
-  strip and Copy R vector always use the original colors. If clipboard access
-  is blocked, select the text in the pinned strip and copy manually.
-- Open **Palette data** for names and exact values. The selection follows edits,
-  clamping to the new last sample when the palette shrinks. Wheel markers use
-  L = 100 at the center and L = 0 at the rim. With more than four blocks, the
-  overview and selected layer stay visible. Use the block menu to switch layers.
-  In the table, use Up and Down to move by one row or Home and End to jump
-  to the first and last samples.
+  The original strip stays pinned when you scroll through controls.
+- Drag any cylinder horizontally to rotate all three views together. Drag
+  vertically on **Isometric** to tilt it. **Top** shows hue by angle and
+  requested chroma by radius. **Lateral** shows lightness from 0 to 100.
+  On phones, choose a view with the buttons above the model. The curved
+  arrow restores the starting angles without changing your palette.
+- Hover over a projected color to inspect it. Tap to select and copy its
+  HEX. For samples that project onto the same point, tap again to cycle
+  through them. Use the arrow keys to rotate, Shift with Left or Right to
+  step through samples, Home and End to reach the endpoints, and Enter to copy.
+- Tap a strip to copy the displayed HEX. When a strip has focus, use arrow
+  keys, Home or End to select and Enter or Space to copy. **Copy R vector**
+  under **Export palette** copies the original colors. If clipboard access
+  is blocked, select the text in the field that appears and copy manually.
+- Open **Palette data** for the exact sample field, name, HEX, requested and
+  fitted chroma. The selection follows edits, clamping to the last sample
+  when the palette shrinks. In the table, use Up and Down to move by one row
+  or Home and End to jump to the first and last samples.
 - **Copy link** leaves a selectable URL. It stores the palette parameters.
   The name is regenerated from the colors. The selected sample, background,
   undo history and saved comparisons stay out of the link.
@@ -72,10 +77,9 @@ Chroma clamps separately in each block, so the default sequence is 85, 55,
 The nearest pair in each strip minimizes Euclidean distance in OKLab after
 conversion of that strip's **displayed 8-bit sRGB** values. The three
 color-vision simulations use Machado et al. (2009) at severity 1.0.
-Click a row label to mark its closest pair in the strips, wheels and table.
-The sample numbers and distance appear in **Distinguishability** beneath the
-wheels. Use **Line
-width** and **Point diameter** to preview the pair at your figure's mark sizes
+Click a row label to mark its closest pair in the strips, cylinder views and table.
+The sample numbers and distance appear in **Distinguishability** below the
+cylinders. Use **Line width** and **Point diameter** to preview the pair at your figure's mark sizes
 in CSS pixels. Changing the background changes the visual comparison while
 the distance stays fixed. No distance guarantees readability. Add labels
 or shapes when needed.
@@ -259,7 +263,8 @@ In another terminal run `python tests/browser.py http://127.0.0.1:8000/`.
 Set `CHROMIUM` to use a specific executable. The browser test exercises
 1440 × 844 and touch-enabled 390 × 844 layouts, restores each preset from
 a fresh URL and compares all CSV and R colors with the engine. It also
-checks wheel visibility and named swatches at 1280 × 720 and 1024 × 768.
+checks cylinder visibility, rotation, picking and named swatches, including
+laptop layouts at 1280 × 720 and 1024 × 768.
 
 Build a static preview into a new directory, then serve it locally.
 

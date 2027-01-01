@@ -10,23 +10,31 @@
     <div id="original" class="band"></div>
   </section>
   <section id="views" aria-label="Color vision simulations"></section>
-  <section id="wheels" aria-label="OKLCh wheels">
+  <section id="cylinders" aria-label="OKLCh cylinder views">
     <div id="ticks"></div>
-    <div class="line" id="readout">
-      <label>Sample <input id="index" type="number" min="1" value="1"></label>
-      <button id="hex" title="Copy HEX">Copy HEX</button>
-      <span id="nickname"></span>
-      <span id="coordinates" title="OKLCh lightness, hue, requested chroma → sRGB-fitted chroma"></span>
-      <button id="vector">Copy R vector</button>
+    <div id="cameraTabs" role="group" aria-label="Cylinder view">
+      <button data-camera="iso" aria-pressed="true">Isometric</button>
+      <button data-camera="topView" aria-pressed="false">Top</button>
+      <button data-camera="lateral" aria-pressed="false">Lateral</button>
     </div>
+    <div id="projections">
+      <figure class="active"><figcaption>Isometric</figcaption>
+        <canvas id="iso" tabindex="0" aria-label="Isometric OKLCh view" aria-describedby="gestures"></canvas>
+      </figure>
+      <figure><figcaption>Top</figcaption>
+        <canvas id="topView" tabindex="0" aria-label="Top OKLCh view" aria-describedby="gestures"></canvas>
+      </figure>
+      <figure><figcaption>Lateral</figcaption>
+        <canvas id="lateral" tabindex="0" aria-label="Lateral OKLCh view" aria-describedby="gestures"></canvas>
+      </figure>
+    </div>
+    <button id="resetView" title="Reset rotation" aria-label="Reset rotation">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>
+    </button>
+    <span class="sr-instructions" id="gestures">Drag or use arrows to rotate. Shift and left or right steps through samples. Home and End select endpoints. Enter copies HEX.</span>
+    <div id="hoverSample" hidden></div>
     <div id="copyStatus" role="status"></div>
-    <div class="line wheel-head">
-      <h2>OKLCh wheels</h2>
-      <span class="legend" title="Hue runs clockwise from the top">L 100 center · 0 rim</span>
-      <input id="copyValue" readonly hidden aria-label="Select and copy color data">
-      <select id="block" aria-label="Chroma block"></select>
-    </div>
-    <div id="discs"></div>
+    <input id="copyValue" readonly hidden aria-label="Select and copy color data">
   </section>
   <section id="inspector" aria-label="Distinguishability">
     <button id="optimize" aria-label="Optimize distinguishability">Optimize</button>
@@ -53,7 +61,7 @@
     <label for="preset">Start with a palette</label>
     <select id="preset"><option value="" disabled>Custom</option></select>
     <div id="basic"></div>
-    <details id="advanced"><summary>Advanced controls</summary>
+    <details id="advanced" open><summary>Advanced controls</summary>
       <label><input type="checkbox" id="divergent"> Diverging · two hues</label>
       <label><input type="checkbox" id="neutral"> Neutral midpoint</label>
       <div id="angles"></div>
@@ -69,7 +77,7 @@
     <div class="actions"><button id="generate_link">Copy link</button><button id="save">★ Favorite</button></div>
     <input id="fallback" hidden readonly aria-label="Shareable palette URL">
     <div id="notice" role="status"></div>
-    <div id="files"><b>Export palette</b></div>
+    <div id="files"><b>Export palette</b><button id="vector">Copy R vector</button></div>
     <details id="favorites"><summary>Local favorites</summary>
       <select id="saved" aria-label="Favorite palette"></select>
       <div class="actions"><button id="load">Restore</button><button id="remove">Remove</button></div>
@@ -81,6 +89,12 @@
       <div id="profile"></div>
     </details>
     <details id="table"><summary>Palette data</summary>
+      <div class="line sample-tools">
+        <label>Sample <input id="index" type="number" min="1" value="1"></label>
+        <button id="hex" title="Copy HEX">Copy HEX</button>
+        <span id="nickname"></span>
+        <span id="coordinates"></span>
+      </div>
       <div id="scroll" tabindex="0"><table>
         <thead><tr><th>#</th><th>HEX</th><th>L%</th><th>C% requested</th><th>C% fitted</th><th>h°</th><th>Name</th></tr></thead>
         <tbody id="rows"></tbody></table></div>
