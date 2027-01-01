@@ -18,7 +18,8 @@ function createCylinders(root, pick, select, nameFor) {
     if (palette !== data) {
       clearHover();
       palette = data;
-      const split = data.settings.divergent && !(data.settings.neutral && data.rows.length>2) ? Math.ceil(data.rows.length/2) : -1;
+      const continuous = (data.settings.neutral || data.settings.chromatic) && data.rows.length>2;
+      const split = data.settings.divergent && !continuous ? Math.ceil(data.rows.length/2) : -1;
       model = data.rows.map(([hex,L,C,h],i) => ({
         x:C/100*Math.sin(h*rad), y:-C/100*Math.cos(h*rad), z:L/50-1, hex,
         prev:i === 0 || i === split ? i : i-1,

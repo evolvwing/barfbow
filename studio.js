@@ -5,6 +5,8 @@
   const text = (id, value) => el(id).textContent = value;
   const controls = {
     n:["basic","Samples · N",2,1000,1],
+    center_hue:["centerControls","Center hue · °",0,360,.1],
+    center_chroma:["centerControls","Center chroma · %",0,100,.1],
     h_orbits:["angles","Hue orbits", -8,8,.1],
     h1:["angles","Starting hue · °",0,360,.1],
     h2:["angles","Second hue · °",0,360,.1],
@@ -66,7 +68,7 @@
     clearTimeout(timer);
     const payload = {search, optimize, revision:++revision};
     el("files").inert = true;
-    for (const id of ["save","generate_link","optimize"]) el(id).disabled = true;
+    for (const id of ["save","generate_link","optimize","centerHex"]) el(id).disabled = true;
     clearCopy();
     el("difference").hidden = true;
     text("result",optimize ? "Checking nearby palettes…" : "");
@@ -86,9 +88,26 @@
       }
     }
     for (const key of ["c_mode","delta_mode"]) el(key).value = s[key];
-    for (const key of ["divergent","neutral"]) el(key).checked = s[key];
+    for (const key of ["divergent","neutral","chromatic"]) el(key).checked = s[key];
     for (const key of ["h_orbits","l_cycles","c_mode"]) el(key).disabled = s.divergent;
-    el("neutral").disabled = el("h2").disabled = !s.divergent;
+    for (const key of ["h_orbits","l_cycles"]) el(key).parentNode.hidden = s.divergent;
+    el("progression").hidden = s.divergent;
+    el("h2").disabled = !s.divergent;
+    const hasCenter = s.divergent && s.n > 2;
+    el("midpoints").hidden = !s.divergent;
+    el("needsCenter").hidden = !s.divergent || s.n > 2;
+    el("neutral").disabled = el("chromatic").disabled = !hasCenter;
+    const colorCenter = hasCenter && s.chromatic;
+    el("centerControls").hidden = !colorCenter;
+    el("center_hue").disabled = el("center_chroma").disabled = !colorCenter;
+    el("centerHex").hidden = !colorCenter || !data?.center_hex;
+    // Reuse the existing L2 control so there's only one center lightness.
+    const light = el("l2").parentNode;
+    if (colorCenter && light.parentNode !== el("centerControls")) el("centerControls").append(light);
+    if (!colorCenter && light.parentNode !== el("levels")) el("c1").parentNode.before(light);
+    const lightLabel = hasCenter ? "Center lightness · %" : controls.l2[1];
+    light.querySelector("label").textContent = lightLabel;
+    el("l2_num").setAttribute("aria-label",lightLabel+" exact");
     el("interval").hidden = s.divergent || s.c_mode !== "k";
     el("delta_c").disabled = s.delta_mode === "halve";
     for (const key in controls) el(key+"_num").disabled = el(key).disabled;
@@ -141,11 +160,13 @@
       if (e.key==="Enter" || e.key==="Escape") number.blur();
     };
   }
-  for (const key of ["divergent","neutral","c_mode","delta_mode"]) {
+  for (const key of ["divergent","neutral","chromatic","c_mode","delta_mode"]) {
     el(key).onchange = e => {
       const node = e.target;
       const next = {...settings,[key]:node.type==="checkbox" ? node.checked : node.value};
       if (key==="divergent" && next.divergent) next.delta_c = 0;
+      if (key==="chromatic" && next.chromatic) next.neutral = false;
+      if (key==="neutral" && next.neutral) next.chromatic = false;
       apply(next);
     };
   }
@@ -165,6 +186,10 @@
     copy(url.href,true);
   });
   action("hex",()=>copy(data.rows[index][0]));
+  action("centerHex",()=>{
+    if (data.rows.length%2) select((data.rows.length-1)/2);
+    copy(data.center_hex);
+  });
   action("vector",()=>copy("c("+data.strips.Original.map(c=>JSON.stringify(c)).join(", ")+")"));
   action("optimize",()=>request(query(settings),true));
 
@@ -446,7 +471,12 @@
   let saved = [];
   try {
     const list = JSON.parse(localStorage.getItem(storage) || "[]");
-    if (Array.isArray(list)) saved = list.filter(item=>
+    // Supply just the missing midpoint fields for favorites saved before
+    // chromatic centers were available. Keep validating every other field.
+    const {chromatic,center_hue,center_chroma} = defaults;
+    if (Array.isArray(list)) saved = list.map(item=>({
+      ...item, settings:{chromatic,center_hue,center_chroma,...item?.settings}
+    })).filter(item=>
       item && typeof item.name==="string" && item.settings &&
       Object.keys(defaults).every(key=>typeof item.settings[key]===typeof defaults[key]) &&
       Array.isArray(item.colors) && item.colors.length===item.settings.n &&
@@ -512,9 +542,19 @@
     for(const id of ["save","generate_link","optimize"]) el(id).disabled = false;
     el("h1").style.accentColor = data.accents[0];
     el("h2").style.accentColor = data.accents[1];
+    if (data.center_hex) {
+      const chip = el("centerHex");
+      chip.disabled = false;
+      chip.style.backgroundColor = data.center_hex;
+      chip.title = "Copy center " + data.center_hex;
+      chip.setAttribute("aria-label",chip.title);
+      el("center_hue").style.accentColor = data.accents[2];
+    }
     text("slug",data.name);
     text("count",settings.n+" samples · "+data.unique+" unique HEX");
-    text("rules",data.blocks.length+(data.blocks.length===1 ? " chroma block" : " chroma blocks"));
+    text("rules", settings.divergent && settings.n>2 && (settings.neutral || settings.chromatic)
+      ? (settings.n%2 ? "Center at sample "+(settings.n+1)/2 : "Center between samples "+settings.n/2+" and "+(settings.n/2+1))
+      : data.blocks.length+(data.blocks.length===1 ? " chroma block" : " chroma blocks"));
     text("checks",data.reversals+" reversals · "+data.flat_steps+
       " flat steps · "+(settings.n-data.unique)+" duplicate samples");
     const single = data.blocks.length===1;

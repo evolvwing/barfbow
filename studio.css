@@ -54,6 +54,11 @@ aside input[type=checkbox] {width:16px;height:16px;min-height:0;margin:4px 5px 4
 .control label {font-size:13px}
 aside details,#files,aside>.actions {border-top:1px solid #d6dfdc;margin-top:12px;padding-top:10px}
 #advanced[open]>summary {margin-bottom:5px}
+#midpoints {padding-left:12px;margin-left:7px;border-left:2px solid #d6e6e1}
+#midpoints .line {justify-content:space-between;gap:4px}
+#centerHex {width:40px;min-height:24px;padding:0;border-color:#173d3740}
+#centerControls {margin:6px 0 12px;padding:1px 8px;border-radius:8px;background:#eff6f3}
+#centerControls .control {column-gap:6px}
 #downloads {display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 #downloads a {font-size:14px}
 #files {display:flex;align-items:center;flex-wrap:wrap}

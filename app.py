@@ -177,7 +177,8 @@ DEFAULTS = dict(
     n=_cli.N, h_orbits=_cli.H_orbits, h1=_cli.h1, h2=(_cli.h1 + 180) % 360,
     l_cycles=_cli.L_cycles, l1=_cli.L1, l2=_cli.L2, c1=_cli.c1,
     delta_mode="add", delta_c=_cli.deltaC, c_mode=_cli.C_mode,
-    c_interval=12, divergent=_cli.divergent, neutral=False,
+    c_interval=12, divergent=_cli.divergent, neutral=_cli.neutral,
+    chromatic=_cli.chromatic, center_hue=_cli.center_hue, center_chroma=_cli.center_chroma,
 )
 
 README_PRESETS: dict[str, dict[str, object]] = {
@@ -268,6 +269,8 @@ def parse_shared_parameters(search: str) -> dict[str, object]:
         "h_orbits": (-8, 8, False),
         "h1": (0, 360, False),
         "h2": (0, 360, False),
+        "center_hue": (0, 360, False),
+        "center_chroma": (0, 100, False),
         "l_cycles": (0.1, 12, False),
         "l1": (0, 100, False),
         "l2": (0, 100, False),
@@ -299,10 +302,9 @@ def parse_shared_parameters(search: str) -> dict[str, object]:
         values["delta_mode"] = query["delta_mode"][0]
     if query.get("c_mode", [""])[0] in {"L", "H", "k"}:
         values["c_mode"] = query["c_mode"][0]
-    if "divergent" in query:
-        values["divergent"] = query["divergent"][0].lower() in {"1", "true", "yes", "on"}
-    if "neutral" in query:
-        values["neutral"] = query["neutral"][0].lower() in {"1", "true", "yes", "on"}
+    for key in ("divergent", "neutral", "chromatic"):
+        if key in query:
+            values[key] = query[key][0].lower() in {"1", "true", "yes", "on"}
     palette_name = query.get("palette_name", [""])[0]
     if re.fullmatch(r"[a-z][a-z0-9_]{2,63}", palette_name):
         # Informational only: the authoritative name is regenerated from the
@@ -447,6 +449,9 @@ def make_palette_state(
     c_mode: str,
     divergent: bool,
     neutral: bool = False,
+    chromatic: bool = False,
+    center_hue: float = barfbow.DEFAULT_CENTER_HUE,
+    center_chroma: float = barfbow.DEFAULT_CENTER_CHROMA,
 ) -> PaletteState:
     """Normalize app inputs and call the same palette builders as the CLI."""
     n = max(2, int(n))
@@ -465,13 +470,16 @@ def make_palette_state(
 
     if divergent:
         split_index = int(ceil(n / 2.0))
+        center = dict(neutral=neutral, chromatic=chromatic, center_hue=center_hue,
+                      center_chroma=center_chroma)
         _, _, chroma_ranges, rows = barfbow.build_divergent_palette(
-            n, h1, h2, l1, l2, c_values[0], c_values[1], neutral=neutral
+            n, h1, h2, l1, l2, c_values[0], c_values[1], **center
         )
         title = barfbow.divergent_palette_title(
-            n, h1, h2, l1, l2, c_values[0], c_values[1], split_index, neutral=neutral
+            n, h1, h2, l1, l2, c_values[0], c_values[1], split_index, **center
         )
-        mode_label = "Divergent · 2 fixed hue families"
+        mode_label = ("Divergent · chromatic center" if chromatic and n > 2
+                      else "Divergent · 2 fixed hue families")
     else:
         _, _, chroma_ranges, rows = barfbow.build_palette(
             n, h_orbits, h1, l1, l2, l_cycles, c_values, c_mode
@@ -492,6 +500,9 @@ def resolve(search):
     values = parse_shared_parameters(search)
     values.pop("palette_name", None)
     settings = DEFAULTS | values
+    # A hand-edited link may set both options. The explicit color wins.
+    if settings["chromatic"]:
+        settings["neutral"] = False
     if settings["divergent"]:
         settings["l_cycles"] = 1
         if "h2" not in values:
@@ -519,12 +530,25 @@ def palette_payload(state: PaletteState, settings, revision, change=None):
     The last column records fitted chroma for the data table. All projections
     use the original L, C, h columns and the displayed HEX from the same row.
     """
+    center_hex = None
+    accents = [barfbow.oklch_to_srgb_hex(62, 85, settings[h]) for h in ("h1", "h2")]
+    if settings["divergent"] and settings.get("chromatic") and settings["n"] > 2:
+        accents.append(barfbow.oklch_to_srgb_hex(62, 85, settings["center_hue"]))
+        # Even sample counts straddle the anchor. Show its actual display
+        # color as well, without inserting an extra sample into the exports.
+        if settings["n"] % 2:
+            center_hex = state.rows[settings["n"] // 2][0]
+        else:
+            center_hex = barfbow.oklch_to_srgb_hex(
+                settings["l2"], settings["center_chroma"], settings["center_hue"] % 360
+            )
     return {
         "revision": revision, "settings": settings,
+        "center_hex": center_hex,
         "name": state.palette_name, "blocks": state.chroma_ranges,
         "rows": [(*row, round(barfbow.fitted_chroma(row), 6)) for row in state.rows],
         "change": change, **inspection.inspect_rows(state.rows),
-        "accents": [barfbow.oklch_to_srgb_hex(62, 85, settings[h]) for h in ("h1", "h2")],
+        "accents": accents,
     }
 
 

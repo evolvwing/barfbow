@@ -297,9 +297,76 @@ def check_palette(page, find, settings):
         label = track.locator("..").get_attribute("aria-label")
         expected = strips[label]
         assert ends == [expected[0], expected[-1]], (label, ends)
-    rows = csv.DictReader(io.StringIO(download(page, find, "csv").decode()))
+    rows = list(csv.DictReader(io.StringIO(download(page, find, "csv").decode())))
     assert [r["Hex"] for r in rows] == colors
     assert download(page, find, "r").decode() == app.r_palette_script(state.rows, state.palette_name)
+    return rows
+
+
+def check_chromatic_center(page, find, neutral):
+    """Switch midpoint modes and reopen the edited ramp from a real share link."""
+    expect(find("#center_hue")).to_be_hidden()
+    find("#save").click()
+    edit(find, "#chromatic", lambda node: node.check())
+    expect(find("#neutral")).not_to_be_checked()
+    for key, default in (("center_hue", 95), ("center_chroma", 55)):
+        expect(find("#" + key)).to_be_visible()
+        expect(find("#" + key + "_num")).to_have_value(str(default))
+        edit(find, "#" + key, lambda node: node.press("ArrowRight"))
+        expect(find("#" + key + "_num")).to_have_value(str(default + 0.1))
+
+    # Use a lightness where the requested hue and chroma are readily visible.
+    light, hue, chroma = 63.5, 311.25, 37.75
+    number(find, "l2", light)
+    number(find, "center_hue", hue)
+    number(find, "center_chroma", chroma)
+    expected = neutral | dict(neutral=False, chromatic=True, l2=light,
+                              center_hue=hue, center_chroma=chroma)
+    slug = app.build(expected).palette_name
+    edit(find, "#neutral", lambda node: node.check())
+    expect(find("#chromatic")).not_to_be_checked()
+    expect(find("#center_chroma_num")).to_be_hidden()
+    edit(find, "#undo", lambda node: node.click())
+    expect(find("#slug")).to_have_text(slug)
+    edit(find, "#redo", lambda node: node.click())
+    expect(find("#neutral")).to_be_checked()
+    edit(find, "#chromatic", lambda node: node.check())
+    expect(find("#slug")).to_have_text(slug)
+    find("#save").click()
+    # Emulate a pre-feature favorite alongside a new one, in this test context only.
+    find("#studio").evaluate("""() => {
+        const key = "barfbow.favorites.v1", saved = JSON.parse(localStorage.getItem(key));
+        const old = saved.find(item => item.settings.neutral).settings;
+        for (const field of ["chromatic", "center_hue", "center_chroma"]) delete old[field];
+        localStorage.setItem(key, JSON.stringify(saved));
+    }""")
+    find("#generate_link").click()
+    shared = find("#fallback").input_value()
+    assert app.resolve(urlsplit(shared).query) == expected
+    find = open_app(page, shared)
+    expect(find("#center_hue_num")).to_be_visible()
+    rows = check_palette(page, find, expected)
+    middle = expected["n"] // 2
+    color = app.barfbow.oklch_to_srgb_hex(light, chroma, hue)
+    find("#centerHex").click()
+    expect(find("#copyValue")).to_have_value(color)
+    check_selection(find, middle)
+    assert rows[middle]["Hex"] == color
+    assert [float(rows[middle][k]) for k in ("L%", "h°", "C%")] == [light, hue, chroma]
+    find("#table summary").click()
+    find("#index").fill(str(middle + 1))
+    find("#index").press("Tab")
+    check_selection(find, middle)
+    expect(find("#hex")).to_have_text("Copy " + color)
+    expect(find("#rows tr[aria-selected=true]")).to_contain_text(color)
+    find("#favorites summary").click()
+    for settings in (neutral, expected):
+        name = app.build(settings).palette_name
+        find("#saved").select_option(label=name)
+        edit(find, "#load", lambda node: node.click())
+        expect(find("#slug")).to_have_text(name)
+        expect(find("#chromatic")).to_be_checked(checked=settings["chromatic"])
+    return find
 
 
 def test_layout(browser, url, width):
@@ -327,6 +394,9 @@ def test_layout(browser, url, width):
         check_first_view(page, find, settings)
         if phone and key == "default":
             check_rotation(page, find, settings["n"])
+        if not settings["divergent"]:
+            expect(find("#chromatic")).to_be_disabled()
+            expect(find("#center_hue_num")).to_be_hidden()
         check_palette(page, find, settings)
         assert find("#studio").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
         print(width, key, "URL, controls, endpoints, CSV and R", flush=True)
@@ -389,6 +459,7 @@ def test_layout(browser, url, width):
             neutral = app.resolve(urlsplit(find("#fallback").input_value()).query)
             assert neutral["neutral"]
             check_palette(page, find, neutral)
+            find = check_chromatic_center(page, find, neutral)
     choose(find,"default")
     edit(find,"#divergent",lambda node: node.check())
     number(find,"delta_c",-60)
@@ -439,6 +510,8 @@ def test_layout(browser, url, width):
     query = "?divergent=1&h1=179.5&n=2"
     find = open_app(page, url + query)
     expect(find("#h2_num")).to_have_value("359.5")
+    expect(find("#chromatic")).to_be_disabled()
+    expect(find("#neutral")).to_be_disabled()
     if phone:
         # Exercise both short-screen layouts and narrow touch targets without
         # cold-starting the ShinyLive runtime for each viewport.

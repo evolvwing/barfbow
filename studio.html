@@ -57,12 +57,22 @@
     <select id="preset"><option value="" disabled>Custom</option></select>
     <div id="basic"></div>
     <details id="advanced" open><summary>Advanced controls</summary>
-      <label><input type="checkbox" id="divergent"> Diverging · two hues</label>
-      <label><input type="checkbox" id="neutral"> Neutral midpoint</label>
+      <label><input type="checkbox" id="divergent"> Diverging · two endpoints</label>
+      <div id="midpoints">
+        <label><input type="checkbox" id="neutral"> Neutral midpoint</label>
+        <div class="line">
+          <label><input type="checkbox" id="chromatic" aria-controls="centerControls"> Chromatic center</label>
+          <button id="centerHex" hidden type="button" aria-label="Copy center HEX"></button>
+        </div>
+        <small id="needsCenter" hidden>Use at least 3 samples for a center.</small>
+      </div>
+      <div id="centerControls" hidden></div>
       <div id="angles"></div>
       <div id="levels"></div>
-      <label for="c_mode">Change chroma after each</label>
-      <select id="c_mode"><option value="L">Lightness cycle</option><option value="H">Hue orbit</option><option value="k">Group of k samples</option></select>
+      <div id="progression">
+        <label for="c_mode">Change chroma after each</label>
+        <select id="c_mode"><option value="L">Lightness cycle</option><option value="H">Hue orbit</option><option value="k">Group of k samples</option></select>
+      </div>
       <div id="interval"></div>
       <label for="delta_mode">Chroma progression</label>
       <select id="delta_mode"><option value="add">Add ΔC per block</option><option value="halve">Halve per block</option></select>

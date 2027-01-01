@@ -101,10 +101,26 @@ colors in sample order. Diamonds flag changes of direction and vertical ticks
 mark equal consecutive values. Select a point on the plot or use arrow keys
 to inspect the corresponding swatch. Diverging ramps have a midpoint guide.
 
-For a continuous two-sided scale, enable **Neutral midpoint** or add
-`--neutral` to `--divergent`. Chroma tapers from each end to zero. Odd
-counts include gray, even counts straddle it. With two samples both use L2,
-as in the original mode. The option is off by default.
+### Choosing a diverging center
+
+Choose a diverging preset or check **Diverging** under **Advanced controls**.
+Leave both center options off for the original two fixed hues, or choose one.
+
+- **Neutral midpoint** tapers each side to gray.
+- **Chromatic center** lets you set the center hue and chroma with sliders
+  or exact numbers. The defaults are 95° and 55%. The existing L2 control
+  moves alongside them as **Center lightness**. Click the small color swatch
+  beside the checkbox to copy the center HEX.
+
+Both sides blend smoothly toward L2. Lightness and chroma vary linearly,
+and hue follows the shorter arc on each side. A center chroma of zero gives
+the same colors as **Neutral midpoint**. Very light or dark centers can look
+muted in sRGB. Try a center lightness of 75–85% for a more vivid color.
+
+An odd sample count includes the center once. An even count places it
+between the two middle samples. The swatch still shows the center, and
+exports keep exactly the requested count. The center options require at
+least three samples. With two samples both endpoints retain L2.
 
 ## Command-line interface
 
@@ -153,7 +169,9 @@ python3 barfbow.py --N 100 --H-orbits 2.5 --h1 90 --L1 30 --L2 85 --L-cycles 3.5
 - `--c1`: initial barfbow chroma percentage, clamped to `0..100`.
 - `--deltaC`: chroma change between blocks. Use a number such as `-30`, or use `none` to halve each new block. In divergent mode, it defaults to `0` if omitted.
 - `--C-mode`: chroma progression mode.
-- `--divergent`: use a two-sided palette with fixed Hue blocks instead of Hue stepping.
+- `--divergent` creates a two-sided palette with fixed hues by default.
+- `--neutral` and `--chromatic` select mutually exclusive centers for `--divergent`.
+- `--center-hue` (degrees) and `--center-chroma` (0–100%) tune the chromatic center.
 - `--save-csv` / `--csv-path`: write the generated table.
 - `--save-png` / `--png-path`: save the PNG preview.
 
@@ -199,16 +217,23 @@ c1, c1 / 2, c1 / 4, ...
 
 Use `--divergent` when you want a palette that separates into two opposing color families instead of walking continuously around the Hue wheel. This is useful for two-sided scales, contrasts, before/after groups, negative/positive values, or any palette where the middle should be the brightest point and each side should fade back toward a darker endpoint.
 
-`--divergent` builds a two-sided palette. It keeps `L-cycles` fixed at `1`, uses `h1` for colors `1..ceil(N/2)`, then uses `h2` for the remaining colors. If `--h2` is not provided, it defaults to the opposite Hue: `h1 + 180`.
+`--divergent` keeps `L-cycles` fixed at `1`. By default, colors `1..ceil(N/2)` use `h1` and the rest use `h2`. If omitted, `h2` defaults to the opposite hue, `h1 + 180`.
 
 In divergent mode only, `L1` and `L2` are not clamped to `0..100`. Out-of-range lightness values can be used to make the ramp steeper; final RGB still clips to displayable sRGB.
 
 Odd values of `N` produce a symmetric divergent palette because there is one shared center color at `L2`. For example, use `--N 201` instead of `--N 200` when you want 100 colors on each side plus one central peak color.
 
-The first block uses chroma `c1`; the second block uses `c1 + deltaC`, clamped to `0..100`. If `--deltaC` is omitted in divergent mode, it defaults to `0`, so both sides use the same chroma.
+The endpoints use chroma `c1` and `c1 + deltaC`, clamped to `0..100`. If `--deltaC` is omitted in divergent mode, it defaults to `0`, so both ends use the same chroma.
 
 ```bash
 python barfbow.py --divergent --N 16 --h1 340 --L1 50 --L2 80 --c1 85 --deltaC -30 --save-png
+```
+
+For a blue-to-red ramp with a gold center at sample 6 (`#E6C100`), run
+
+```bash
+python barfbow.py --divergent --N 11 --h1 260 --h2 30 --L1 34 --L2 82 \
+  --chromatic --center-hue 95 --center-chroma 55 --save-csv
 ```
 
 ## Output
