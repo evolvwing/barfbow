@@ -13,9 +13,9 @@ links, and palette exports.
 
 ## How to cite
 
-**Version 1.2.0**
+[**Version 1.2.0**](https://github.com/evolvwing/barfbow/releases/tag/v1.2.0)
 
-Martin, A. (2027). *Barfbow, an interactive Shiny palette laboratory for designing OKLCh color palettes* (Version 1.2.0) [Computer software]. [GitHub](https://github.com/evolvwing/barfbow/releases/tag/v1.2.0).
+Martin, A. (2027). *Barfbow, an interactive Shiny palette laboratory for designing OKLCh color palettes* (Version v1.2.0) [Computer software]. Zenodo. [https://doi.org/10.5281/zenodo.25861610](https://doi.org/10.5281/zenodo.25861610)
 
 The [Zenodo DOI for all versions](https://doi.org/10.5281/zenodo.22853590) resolves to the latest archive. Cite the specific version you used for reproducibility.
 
@@ -346,6 +346,9 @@ Before release, review the branch diff, inspect the exported site under the
 Pages subpath, test on physical phones and import an ASE library in Illustrator.
 Check PNG and R outputs in the intended workflows. Keep version, citation,
 tag, Pages deployment and Zenodo decisions separate from branch testing.
+When preparing a new version, remove the previous release's top-level
+`doi` from `CITATION.cff` before tagging. After Zenodo archives the GitHub
+release, verify the version DOI and add it to the citation file and this guide.
 
 ## Legacy release
 
