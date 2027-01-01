@@ -15,7 +15,7 @@ links, and palette exports.
 
 [**Version 1.3.0**](https://github.com/evolvwing/barfbow/releases/tag/v1.3.0)
 
-Martin, A. (2027). *Barfbow, an interactive Shiny palette laboratory for designing OKLCh color palettes* (Version v1.3.0) [Computer software]. [GitHub](https://github.com/evolvwing/barfbow/releases/tag/v1.3.0).
+Martin, A. (2027). *Barfbow, an interactive Shiny palette laboratory for designing OKLCh color palettes* (Version v1.3.0) [Computer software]. Zenodo. [https://doi.org/10.5281/zenodo.25882102](https://doi.org/10.5281/zenodo.25882102)
 
 The [Zenodo DOI for all versions](https://doi.org/10.5281/zenodo.22853590) resolves to the latest archive. Cite the specific version you used for reproducibility.
 
