@@ -73,17 +73,20 @@ function createCylinders(root, pick, select, nameFor) {
     const top = canvas.id === "topView", side = canvas.id === "lateral";
     const sin = Math.sin(angle), cos = top ? 0 : Math.cos(angle);
     const compact = w < 190;
-    const font = compact || w >= 245 ? 12 : 11;
+    const font = (side && w < 92) || (!compact && w < 245) ? 11 : 12;
     ctx.font = font+"px system-ui";
     // Give each scale its own projection. The iso view stays free of text,
     // even when its top and bottom rims nearly coincide during a rotation.
-    // Narrow canvases put scale endpoints above and below the drawing so the
-    // full column width stays available for the ribbon and its hit targets.
+    // Keep lettering outside the model, including at the extremes of a drag.
+    // On narrow canvases move the lightness scale above the projection.
     const left = side && !compact ? Math.ceil(ctx.measureText("L 100").width)+16 : 0;
-    const margin = compact ? 11 : top ? Math.ceil(ctx.measureText("270°").width)+18 : 13;
+    const margin = side ? Math.ceil(ctx.measureText("−100").width/2)+2 :
+      compact ? 11 : top ? Math.ceil(ctx.measureText("270°").width)+18 : 13;
     const inset = compact && (top || side) ? 28 : top ? font+23 : margin;
-    const cx = (w+left)/2, mid = h/2;
-    const r = Math.max(1, Math.min((w-left)/2-margin, (mid-inset)/(sin+cos)));
+    const bottom = side ? (compact ? 41 : 48) : inset;
+    const cx = (w+left)/2;
+    const r = Math.max(1, Math.min((w-left)/2-margin, (h-inset-bottom)/(2*(sin+cos))));
+    const mid = side ? Math.min(h/2,h-bottom-r) : h/2;
     const width = clamp(r*(model.length>220 ? .068 : .123),4,15);
     v.radius = width/2;
     ctx.clearRect(0,0,w,h);
@@ -122,11 +125,21 @@ function createCylinders(root, pick, select, nameFor) {
           line(cx-r-4,y,cx+r,y,L%100 ? grid : guide);
           if (!compact) ctx.fillText(L===100 ? "L 100" : String(L),cx-r-16,y);
         }
-        if (compact) {
-          ctx.textAlign = "center";
-          ctx.fillText("L 100",cx,upper-18);
-          ctx.fillText("0",cx,lower+18);
+        ctx.textAlign = "center";
+        if (compact) ctx.fillText("L 0–100 ↑",cx,upper-18);
+        // Horizontal position is signed C sin(h + yaw), not the radial C.
+        const step = r >= 75 ? 50 : 100;
+        for (let c=-100;c<=100;c+=step) {
+          const x = cx+r*c/100;
+          if (Math.abs(c)===50) line(x,upper,x,lower,grid);
+          line(x,lower,x,lower+5,guide);
+          const tick = c<0 ? "−"+(-c) : c>0 ? "+"+c : "0";
+          ctx.fillText(tick,x,lower+(compact ? 18 : 22));
         }
+        const title = ["Projected chroma (%)","Proj. chroma (%)"].find(
+          label => ctx.measureText(label).width <= w-left-4
+        ) || "Chroma (%)";
+        ctx.fillText(title,cx,lower+(compact ? 33 : 39));
       } else {
         ring(-1,1,guide,"#a0beba0a");
         ctx.setLineDash([3,4]);
@@ -176,6 +189,7 @@ function createCylinders(root, pick, select, nameFor) {
     else if (!top) ring(model[selected].z,1,"#95b2ab","#a6ccc21c");
     ctx.setLineDash([3,3]);
     line(cx,level,mark.x,mark.y,"#527e75",1.2);
+    if (side) line(mark.x,mark.y,mark.x,lower,"#527e75",1.2);
     ctx.setLineDash([]);
     // The top projection always paints in lightness order.
     if (!top || v.sorted!==model) {

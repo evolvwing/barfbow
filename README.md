@@ -47,7 +47,10 @@ favorites retain your choice.
   The original strip stays pinned when you scroll through controls.
 - Drag any cylinder horizontally to rotate all three views together. Drag
   vertically on **Isometric** to tilt it. **Top** shows hue by angle and
-  requested chroma by radius. **Lateral** shows lightness from 0 to 100.
+  requested chroma by radius. **Lateral** shows lightness vertically (0 to
+  100) and projected chroma horizontally (−100% to +100%). The sign shows
+  which side of center the sample is on. Rotating the cylinder changes its
+  horizontal position while its chroma stays the same.
   All three views sit side by side below the simulations, even on phones.
   On narrow screens the angles above and below the Top view show the hues
   at twelve and six o'clock as you rotate. The curved arrow restores the
