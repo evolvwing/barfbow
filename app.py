@@ -21,7 +21,7 @@ import exports
 import inspection
 
 
-APP_VERSION_DATE = "v1.2.0 · January 1, 2027"
+APP_VERSION_DATE = "v1.3.0 · January 1, 2027"
 
 
 @dataclass(frozen=True)

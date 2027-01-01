@@ -5,9 +5,8 @@ type: software
 authors:
   - family-names: "Martin"
     given-names: "Arnaud"
-version: 1.2.0
+version: 1.3.0
 date-released: 2027-01-01
-doi: 10.5281/zenodo.25861610
 references:
   - type: software
     title: "Barfbow, an interactive Shiny palette laboratory for designing OKLCh color palettes"
@@ -17,6 +16,6 @@ references:
     version: 1.0.1
     date-released: 2026-09-20
     doi: 10.5281/zenodo.22853591
-url: "https://github.com/evolvwing/barfbow/releases/tag/v1.2.0"
+url: "https://github.com/evolvwing/barfbow/releases/tag/v1.3.0"
 repository-code: "https://github.com/evolvwing/barfbow"
 license: MIT
