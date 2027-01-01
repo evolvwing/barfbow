@@ -37,6 +37,7 @@ def edit(find, selector, change):
 
 def choose(find, key):
     edit(find, "#preset", lambda node: node.select_option(key))
+    expect(find("#delta_mode")).to_have_value("add")
 
 
 def number(find, key, value):
@@ -271,6 +272,8 @@ def test_laptop(browser, url, width, height):
         expect(find(view)).to_be_in_viewport(ratio=0.999)
     if width == 1280:
         check_slider_precision(page, find)
+    else:
+        check_chroma_progression(page, find, settings)
     page.close()
     print(width, height, "first view, named swatches and camera controls passed", flush=True)
 
@@ -301,6 +304,22 @@ def check_palette(page, find, settings):
     assert [r["Hex"] for r in rows] == colors
     assert download(page, find, "r").decode() == app.r_palette_script(state.rows, state.palette_name)
     return rows
+
+
+def check_chroma_progression(page, find, settings):
+    """A saved explicit choice survives a link, while a fresh preset resets it."""
+    expect(find("#delta_c_num")).to_be_enabled()
+    edit(find, "#delta_mode", lambda node: node.select_option("halve"))
+    find("#generate_link").click()
+    find = open_app(page, find("#fallback").input_value())
+    expect(find("#delta_c_num")).to_be_disabled()
+    rows = check_palette(page, find, settings | {"delta_mode": "halve"})
+    assert [float(rows[i]["C%"]) for i in (0, 10, 20)] == [80, 40, 20]
+
+    choose(find, "categorical")
+    expect(find("#delta_c_num")).to_be_enabled()
+    rows = check_palette(page, find, settings)
+    assert [float(rows[i]["C%"]) for i in (0, 10, 20)] == [80, 30, 0]
 
 
 def check_chromatic_center(page, find, neutral):

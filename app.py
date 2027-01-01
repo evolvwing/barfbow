@@ -197,7 +197,7 @@ README_PRESETS: dict[str, dict[str, object]] = {
         "l1": 35,
         "l2": 85,
         "c1": 80,
-        "delta_mode": "halve",
+        "delta_mode": "add",
         "delta_c": -50,
         "c_mode": "L",
         "c_interval": 12,

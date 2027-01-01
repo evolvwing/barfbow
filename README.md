@@ -34,10 +34,13 @@ preset menu. **Advanced controls** starts expanded so you can adjust hue,
 OKLCh lightness and chroma immediately. Sliders move in tenths, except for sample
 counts and group sizes, which use whole numbers. Type finer values beside
 the sliders to preserve them in shared links and exports.
-For example, the categorical preset uses 3.6 turns and both diverging presets
-use 301 samples. The app reads the CLI defaults, including ΔC = −30.
-Chroma clamps separately in each block, so the default sequence is 85, 55,
-25, 0. Half a lightness cycle can still have multiple hue or fixed-size blocks.
+All presets start with **Add ΔC per block**. Chroma stays within 0–100%.
+Chroma Rainbows uses the CLI default of ΔC = −30, giving 85, 55, 25, 0.
+Categorical uses 3.6 turns and ΔC = −50, giving 80, 30, 0. Both 301-sample
+diverging presets start at ΔC = 0. A single block needs no progression.
+Half a lightness cycle can still have multiple hue or fixed-size blocks.
+Choose **Halve per block** to halve chroma instead. Shared links and
+favorites retain your choice.
 
 - Tap a name above the palette to select its swatch and copy the HEX.
   The labels adapt to the available width and include both endpoints.
