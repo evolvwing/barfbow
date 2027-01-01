@@ -13,8 +13,15 @@ links, and palette exports.
 
 ## How to cite
 
-**Version 1.1.0**  
-Martin, A. (2026). *Barfbow, an interactive Shiny palette laboratory for designing OKLCh color palettes* (Version 1.1.0) [Computer software]. [GitHub](https://github.com/evolvwing/barfbow/releases/tag/v1.1.0).
+**Version 1.2.0**
+
+Martin, A. (2027). *Barfbow, an interactive Shiny palette laboratory for designing OKLCh color palettes* (Version 1.2.0) [Computer software]. [GitHub](https://github.com/evolvwing/barfbow/releases/tag/v1.2.0).
+
+The [Zenodo DOI for all versions](https://doi.org/10.5281/zenodo.22853590) resolves to the latest archive. Cite the specific version you used for reproducibility.
+
+**Archived version 1.1.0**
+
+Martin, A. (2026). *Barfbow, an interactive Shiny palette laboratory for designing OKLCh color palettes* (Version 1.1.0) [Computer software]. Zenodo. [https://doi.org/10.5281/zenodo.25842178](https://doi.org/10.5281/zenodo.25842178)
 
 **Archived version 1.0.1**  
 Martin, A. (2026). Barfbow, an interactive Shiny laboratory for designing OKLCh color palettes (Version v1.0.1) [Computer software]. Zenodo. [https://doi.org/10.5281/zenodo.22853591](https://doi.org/10.5281/zenodo.22853591)
