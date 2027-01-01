@@ -374,6 +374,8 @@ def check_chroma_progression(page, find, settings):
 def check_chromatic_center(page, find, neutral):
     """Switch midpoint modes and reopen the edited ramp from a real share link."""
     expect(find("#center_hue")).to_be_hidden()
+    expect(find("#mid1")).to_be_hidden()
+    expect(find("#mid2")).to_be_hidden()
     find("#save").click()
     edit(find, "#chromatic", lambda node: node.check())
     expect(find("#neutral")).not_to_be_checked()
@@ -382,6 +384,24 @@ def check_chromatic_center(page, find, neutral):
         expect(find("#" + key + "_num")).to_have_value(str(default))
         edit(find, "#" + key, lambda node: node.press("ArrowRight"))
         expect(find("#" + key + "_num")).to_have_value(str(default + 0.1))
+
+    # The two buttons are one-shot edits, including across 0° and at a tie.
+    for a, b, first, second in ((350, 10, 0, 180), (10, 350, 0, 180),
+                                (76.1, 256.1, 166.1, 346.1), (360, 0, 0, 180),
+                                (30, 60.5, 45.25, 225.25)):
+        number(find, "h1", a)
+        number(find, "h2", b)
+        edit(find, "#mid1", lambda node: node.click())
+        expect(find("#center_hue_num")).to_have_value(str(first))
+        edit(find, "#mid2", lambda node: node.press("Enter"))
+        expect(find("#center_hue_num")).to_have_value(str(second))
+    edit(find, "#undo", lambda node: node.click())
+    expect(find("#center_hue_num")).to_have_value("45.25")
+    edit(find, "#redo", lambda node: node.click())
+    expect(find("#center_hue_num")).to_have_value("225.25")
+    expect(find("#center_chroma_num")).to_have_value("55.1")
+    number(find, "h1", neutral["h1"])
+    number(find, "h2", neutral["h2"])
 
     # Use a lightness where the requested hue and chroma are readily visible.
     light, hue, chroma = 63.5, 311.25, 37.75
@@ -580,6 +600,8 @@ def test_layout(browser, url, width):
     expect(find("#h2_num")).to_have_value("359.5")
     expect(find("#chromatic")).to_be_disabled()
     expect(find("#neutral")).to_be_disabled()
+    expect(find("#mid1")).to_be_hidden()
+    expect(find("#mid2")).to_be_hidden()
     if phone:
         # Exercise both short-screen layouts and narrow touch targets without
         # cold-starting the ShinyLive runtime for each viewport.

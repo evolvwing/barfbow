@@ -125,6 +125,12 @@ Leave both center options off for the original two fixed hues, or choose one.
   moves alongside them as **Center lightness**. Click the small color swatch
   beside the checkbox to copy the center HEX.
 
+Click **mid1** to set the center hue halfway along the shorter arc between
+the two endpoint hues. **mid2** selects the opposite midpoint. For example,
+350° and 10° give 0° and 180°. If the endpoints are exactly 180° apart,
+**mid1** uses their arithmetic mean after treating 360° as 0°. Both buttons
+leave lightness and chroma unchanged. You can still adjust the hue manually.
+
 Both sides blend smoothly toward L2. Lightness and chroma vary linearly,
 and hue follows the shorter arc on each side. A center chroma of zero gives
 the same colors as **Neutral midpoint**. Very light or dark centers can look

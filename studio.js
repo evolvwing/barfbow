@@ -74,6 +74,17 @@
     text("result",optimize ? "Checking nearby palettes…" : "");
     timer = setTimeout(() => send("edit",payload),delay);
   }
+  function hueMidpoints({h1, h2}) {
+    // The two arc midpoints are antipodes. For a 180° tie, use the
+    // arithmetic mean first, independent of the order of the endpoints.
+    const a = h1 % 360, b = h2 % 360;
+    const mean = (a + b) / 2;
+    const opposite = (mean + 180) % 360;
+    // Decimal inputs such as 76.1 and 256.1 can differ by 180 plus roundoff.
+    const clean = n => Number(n.toFixed(12));
+    const pair = clean(Math.abs(a - b)) > 180 ? [opposite, mean] : [mean, opposite];
+    return pair.map(h => clean(h) % 360);
+  }
   function sync(s) {
     for (const [key, [, , ,max]] of Object.entries(controls)) {
       const limit = key==="l_cycles" ? Math.min(12,s.n/2) : key==="c_interval" ? s.n : max;
@@ -99,6 +110,12 @@
     el("neutral").disabled = el("chromatic").disabled = !hasCenter;
     const colorCenter = hasCenter && s.chromatic;
     el("centerControls").hidden = !colorCenter;
+    if (colorCenter) hueMidpoints(s).forEach((hue, i) => {
+      const button = el("mid" + (i+1));
+      button.value = hue;
+      button.title = "Set center hue to " + hue + "°";
+      button.style.setProperty("--hue", hue);
+    });
     el("center_hue").disabled = el("center_chroma").disabled = !colorCenter;
     el("centerHex").hidden = !colorCenter || !data?.center_hex;
     // Reuse the existing L2 control so there's only one center lightness.
@@ -132,7 +149,10 @@
   for (const [key,[group,label,min,max,step]] of Object.entries(controls)) {
     const row = document.createElement("div");
     row.className = "control";
-    row.innerHTML = '<label for="'+key+'">'+label+'</label><input type="range" id="'+key+'">'+
+    const caption = '<label for="'+key+'">'+label+'</label>';
+    const heading = key==="center_hue" ? '<div class="hue-heading">'+caption+
+      '<button type="button" id="mid1">mid1</button><button type="button" id="mid2">mid2</button></div>' : caption;
+    row.innerHTML = heading+'<input type="range" id="'+key+'">'+
       '<input type="number" aria-label="'+label+' exact" id="'+key+'_num">';
     el(group).append(row);
     const range = el(key), number = el(key+"_num");
@@ -159,6 +179,9 @@
       if (e.key==="Escape") number.value = settings[key];
       if (e.key==="Enter" || e.key==="Escape") number.blur();
     };
+  }
+  for (const id of ["mid1","mid2"]) {
+    action(id, () => apply({...settings,center_hue:Number(el(id).value)}));
   }
   for (const key of ["divergent","neutral","chromatic","c_mode","delta_mode"]) {
     el(key).onchange = e => {

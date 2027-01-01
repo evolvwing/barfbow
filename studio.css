@@ -59,6 +59,11 @@ aside details,#files,aside>.actions {border-top:1px solid #d6dfdc;margin-top:12p
 #centerHex {width:40px;min-height:24px;padding:0;border-color:#173d3740}
 #centerControls {margin:6px 0 12px;padding:1px 8px;border-radius:8px;background:#eff6f3}
 #centerControls .control {column-gap:6px}
+.hue-heading {grid-column:1 / -1;display:flex;align-items:center;gap:4px;margin-bottom:3px}
+.hue-heading label {margin-right:auto}
+.hue-heading button {display:flex;align-items:center;gap:4px;font-size:12px;padding:2px 6px;min-height:26px}
+.hue-heading button::before {content:"";width:10px;height:10px;border-radius:50%;background:oklch(65% .15 var(--hue))}
+.hue-heading ~ input[type=number] {grid-row:2}
 #downloads {display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 #downloads a {font-size:14px}
 #files {display:flex;align-items:center;flex-wrap:wrap}
